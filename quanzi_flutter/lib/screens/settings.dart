@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+import '../app_state.dart';
+import '../theme.dart';
+import '../widgets/q_dialog.dart';
+
+class Settings extends StatefulWidget {
+  const Settings({super.key});
+  @override
+  State<Settings> createState() => _SettingsState();
+}
+
+class _SettingsState extends State<Settings> {
+  bool _notify = true;
+
+  void _about() {
+    qAlert(
+      context,
+      title: '关于圈子',
+      icon: Icons.favorite_rounded,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            '圈子 · 找到同频的人',
+            style: TextStyle(fontSize: kFontBody, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: kSpace2),
+          const Text('版本 1.0.0', style: TextStyle(fontSize: kFontXs, color: kSub)),
+          const SizedBox(height: kSpace3),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: kField,
+              borderRadius: BorderRadius.circular(kRadiusXs),
+            ),
+            child: const Text(
+              '在这里分享生活，也发现别人做的 AI 小应用：点开即用，不用安装。',
+              style: TextStyle(fontSize: kFontXs, color: kSub, height: 1.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _logout() async {
+    final ok = await qConfirm(
+      context,
+      title: '退出登录',
+      message: '退出后需要重新验证才能继续发布和互动。',
+      confirmText: '退出',
+      cancelText: '再想想',
+      danger: true,
+      icon: Icons.logout_rounded,
+    );
+    if (ok) appState.logout();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = appState.cloudAccount ?? '';
+    final signedIn = appState.authed;
+    return Scaffold(
+      backgroundColor: kBg,
+      appBar: qAppBar(context, '设置', showBack: true),
+      body: ListView(
+        padding: const EdgeInsets.only(top: kSpace3, bottom: kSpace8),
+        children: [
+          QCard(
+            margin: const EdgeInsets.symmetric(horizontal: kSpace4),
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                QListTile(
+                  icon: Icons.shield_outlined,
+                  title: '账号与安全',
+                  value: appState.loginProvider == null
+                      ? null
+                      : '${AppState.providerLabel(appState.loginProvider!)}登录',
+                  onTap: () => appState.push('accountSecurity'),
+                ),
+                // 与上下行图标对齐的通知开关行
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(kSpace4, kSpace2, kSpace3, kSpace2),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: kBrandSoft,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(
+                          Icons.notifications_none_rounded,
+                          size: 17,
+                          color: kBrand,
+                        ),
+                      ),
+                      const SizedBox(width: kSpace3),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '消息通知',
+                              style: TextStyle(fontSize: kFontBody, color: kText),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              '有人点赞、评论或关注你时提醒',
+                              style: TextStyle(fontSize: kFontXs, color: kSub),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Transform.scale(
+                        scale: 0.86,
+                        child: Switch(
+                          value: _notify,
+                          activeThumbColor: Colors.white,
+                          activeTrackColor: kBrand,
+                          inactiveThumbColor: Colors.white,
+                          inactiveTrackColor: const Color(0xFFE3E3E6),
+                          onChanged: (v) => setState(() => _notify = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                QListTile(
+                  icon: Icons.info_outline_rounded,
+                  title: '关于圈子',
+                  divider: false,
+                  onTap: _about,
+                ),
+              ],
+            ),
+          ),
+          if (signedIn && account.isEmpty) ...[
+            const SizedBox(height: kSpace3),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 22),
+              child: Text(
+                '当前为游客浏览，登录后可发布内容与互动。',
+                style: TextStyle(fontSize: kFontXs, color: kSub),
+              ),
+            ),
+          ],
+          const SizedBox(height: kSpace4),
+          QCard(
+            margin: const EdgeInsets.symmetric(horizontal: kSpace4),
+            padding: EdgeInsets.zero,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(kRadius),
+              onTap: _logout,
+              child: const SizedBox(
+                height: 50,
+                child: Center(
+                  child: Text(
+                    '退出登录',
+                    style: TextStyle(
+                      fontSize: kFontBody,
+                      fontWeight: FontWeight.w600,
+                      color: kBrand2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Center(
+            child: Text(
+              '圈子 v1.0.0',
+              style: TextStyle(fontSize: kFontXs, color: kSub),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

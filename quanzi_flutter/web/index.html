@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="圈子 · 找到同频的人，分享真实生活">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="圈子">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="favicon" href="favicon.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>圈子</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!-- WorkBuddy 云服务 SDK（本地打包，运行时不依赖外部 CDN） -->
+  <script src="workbuddy_cloud_sdk.js"></script>
+  <!-- 轻量适配器：Dart 侧通过 window.WB 调用，全部返回 JSON 字符串 -->
+  <script>
+    window.WB = {
+      _cloud: null,
+      _wrap(p) {
+        return p.then(function (r) {
+          var d = (r && r.data !== undefined) ? r.data : null;
+          var e = (r && r.error) ? { message: r.error.message || String(r.error), kind: r.error.kind || '' } : null;
+          return JSON.stringify({ data: d, error: e });
+        }).catch(function (err) {
+          return JSON.stringify({ data: null, error: { message: String(err && err.message || err), kind: 'network' } });
+        });
+      },
+      async init(cfg) {
+        try {
+          if (!window.WorkBuddyCloud || !WorkBuddyCloud.createWorkBuddyCloud) {
+            return JSON.stringify({ ok: false, error: '云服务 SDK 未加载' });
+          }
+          this._cloud = WorkBuddyCloud.createWorkBuddyCloud(cfg);
+          return JSON.stringify({ ok: true });
+        } catch (e) {
+          return JSON.stringify({ ok: false, error: String(e && e.message || e) });
+        }
+      },
+      sendOtp(p) { return this._wrap(this._cloud.auth.sendOtp(p)); },
+      verifyOtp(p) { return this._wrap(this._cloud.auth.verifyOtp(p)); },
+      getSession() { return this._wrap(this._cloud.auth.getSession()); },
+      getUser() { return this._wrap(this._cloud.auth.getUser()); },
+      signOut() { return this._wrap(this._cloud.auth.signOut()); },
+      signInWithOAuth(p) { return this._wrap(this._cloud.auth.signInWithOAuth(p)); },
+      handleWechatWebCallback() { return this._wrap(this._cloud.auth.handleWechatWebCallback()); },
+      handleWorkBuddyCallback() { return this._wrap(this._cloud.auth.handleWorkBuddyCallback()); },
+      // —— 数据库（supabase 风格查询构造器）——
+      dbSelect(p) {
+        var q = this._cloud.database.from(p.table).select(p.columns || '*');
+        if (p.eq) { for (var k in p.eq) q = q.eq(k, p.eq[k]); }
+        if (p.inList) { q = q.in(p.inList.col, p.inList.arr); }
+        if (p.order) { q = q.order(p.order, { ascending: !!p.asc }); }
+        if (p.limit) { q = q.limit(p.limit); }
+        if (p.single) { q = q.maybeSingle(); }
+        return this._wrap(q);
+      },
+      dbInsert(p) { return this._wrap(this._cloud.database.from(p.table).insert(p.row).select()); },
+      dbUpdate(p) { return this._wrap(this._cloud.database.from(p.table).update(p.patch).eq('id', p.id).select()); },
+      dbUpdateWhere(p) {
+        var q = this._cloud.database.from(p.table).update(p.patch);
+        if (p.match) { for (var k in p.match) q = q.eq(k, p.match[k]); }
+        return this._wrap(q.select());
+      },
+      dbUpsert(p) { return this._wrap(this._cloud.database.from(p.table).upsert(p.row, { onConflict: p.conflict || 'uid' }).select()); },
+      dbDelete(p) {
+        var q = this._cloud.database.from(p.table).delete();
+        if (p.match) { for (var k in p.match) q = q.eq(k, p.match[k]); }
+        else { q = q.eq('id', p.id); }
+        return this._wrap(q.select());
+      },
+      // —— 文件存储 ——
+      storageUpload(p) {
+        var blob = new Blob([p.bytes], { type: p.contentType || 'application/octet-stream' });
+        return this._wrap(this._cloud.storage.upload(p.path, blob, { contentType: p.contentType || 'application/octet-stream' }));
+      },
+      storageSignedUrls(p) {
+        var self = this;
+        return this._wrap(
+          self._cloud.storage.createSignedUrls(p.paths, p.ttl || 3600).then(function (r) {
+            if (r.error) return r;
+            var map = {};
+            (r.data || []).forEach(function (o) { if (o && o.path) map[o.path] = o.signedUrl || null; });
+            return { data: map };
+          })
+        );
+      },
+      // —— LLM（免密钥，云服务托管；SDK 强制流式，这里拼成全文） ——
+      llmChat(p) {
+        var self = this;
+        return this._wrap((async function () {
+          try {
+            var stream = await self._cloud.llm.chat.completions.create({
+              model: p.model || 'auto',
+              messages: p.messages,
+              stream: true,
+            });
+            var text = '';
+            for await (var chunk of stream) {
+              var d = chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
+              if (d && typeof d.content === 'string') text += d.content;
+            }
+            return { data: { text: text } };
+          } catch (e) {
+            return { error: { message: String((e && e.message) || e) } };
+          }
+        })());
+      },
+      llmModels() {
+        var self = this;
+        return this._wrap(self._cloud.llm.models.list().then(function (r) {
+          var arr = (r && (r.data || r.models)) || [];
+          return { data: arr.map(function (m) { return { id: m.id, name: m.name }; }) };
+        }));
+      },
+    };
+  </script>
+</head>
+<body>
+  <!-- 启动 loading：首帧渲染前显示，避免大字体资源下载期间白屏 -->
+  <div id="boot-loader" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#F7F7F9;transition:opacity .4s ease;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;">
+    <div style="width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg,#FF6A3D,#FF3D5A);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(255,90,60,.35);">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="#fff"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+    </div>
+    <div style="margin-top:18px;font-size:15px;color:#333;font-weight:600;">圈子</div>
+    <div id="boot-tip" style="margin-top:6px;font-size:12px;color:#999;">正在加载资源，首次访问可能需要一小会儿…</div>
+    <div style="margin-top:16px;width:26px;height:26px;border:3px solid #eee;border-top-color:#FF6A3D;border-radius:50%;animation:qzspin .8s linear infinite;"></div>
+    <div id="boot-retry" style="display:none;margin-top:18px;text-align:center;">
+      <button onclick="qzHardReload()" style="border:none;border-radius:18px;padding:9px 20px;font-size:13px;font-weight:600;color:#fff;background:linear-gradient(135deg,#FF6A3D,#FF3D5A);box-shadow:0 6px 16px rgba(255,90,60,.3);">点此重新加载</button>
+      <div style="margin-top:8px;font-size:11px;color:#bbb;">会顺便清掉旧缓存，通常一次就好</div>
+    </div>
+  </div>
+  <style>@keyframes qzspin{to{transform:rotate(360deg)}}</style>
+  <script>window.__QZ_BUILD__ = '__QZ_BUILD__';</script>
+  <script>
+    // 发版自愈：构建号变了就先清掉旧 Service Worker / Cache Storage 再刷新。
+    // Flutter 的 SW 是缓存优先，发版后不清的话用户会一直看到旧界面（点哪都没变化）。
+    (function () {
+      var cur = window.__QZ_BUILD__;
+      if (!cur || cur.indexOf('__QZ') === 0) return; // 本地调试未注入构建号
+      var key = 'qz_build';
+      var old = null;
+      try {
+        old = localStorage.getItem(key);
+        localStorage.setItem(key, cur);
+        if (old === cur) return;
+        if (sessionStorage.getItem('qz_purge_' + cur)) return;
+        sessionStorage.setItem('qz_purge_' + cur, '1');
+      } catch (e) {
+        return; // 隐私模式下 localStorage 不可用，跳过
+      }
+      var controlled = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+      var tasks = [];
+      if (window.caches && caches.keys) {
+        tasks.push(caches.keys().then(function (keys) {
+          if (!keys.length) return false;
+          return Promise.all(keys.map(function (k) { return caches.delete(k); }))
+            .then(function () { return true; });
+        }).catch(function () { return false; }));
+      }
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        tasks.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+          if (!rs.length) return false;
+          return Promise.all(rs.map(function (r) { return r.unregister(); }))
+            .then(function () { return true; });
+        }).catch(function () { return false; }));
+      }
+      Promise.all(tasks).then(function (res) {
+        // 干净环境（没有 SW、没有缓存）不用白刷一次
+        if (controlled || res.indexOf(true) >= 0) location.reload();
+      });
+    })();
+  </script>
+  <script>
+    // 加载兜底：网络慢时给状态说明，太久没起来就给可点的重试（顺带清缓存）。
+    // 旧版本残留的 Service Worker / Cache Storage 会让入口脚本与新资源对不上，
+    // 表现正是「一直转圈」，所以重试时一并清掉。
+    window.qzHardReload = function () {
+      var tip = document.getElementById('boot-tip');
+      if (tip) tip.textContent = '正在清理缓存并重新加载…';
+      var tasks = [];
+      if (window.caches && caches.keys) {
+        tasks.push(caches.keys().then(function (keys) {
+          return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+        }).catch(function () {}));
+      }
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        tasks.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+          return Promise.all(rs.map(function (r) { return r.unregister(); }));
+        }).catch(function () {}));
+      }
+      Promise.all(tasks).then(function () { location.reload(); });
+    };
+    (function () {
+      setTimeout(function () {
+        var tip = document.getElementById('boot-tip');
+        if (tip && document.getElementById('boot-loader')) {
+          tip.textContent = '网络有点慢，正在继续加载…';
+        }
+      }, 10000);
+      setTimeout(function () {
+        var el = document.getElementById('boot-retry');
+        if (el && document.getElementById('boot-loader')) {
+          el.style.display = 'block';
+          var tip = document.getElementById('boot-tip');
+          if (tip) tip.textContent = '加载时间有点久了';
+        }
+      }, 30000);
+    })();
+  </script>
+  <script>
+    // CanvasKit 首帧渲染后（glass-pane shadowRoot 出现 canvas）自动淡出 loading
+    (function () {
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries++;
+        var gp = document.querySelector('flt-glass-pane');
+        var canvas = gp && gp.shadowRoot && gp.shadowRoot.querySelector('canvas');
+        if (canvas || tries > 900) {
+          clearInterval(timer);
+          var el = document.getElementById('boot-loader');
+          if (el) { el.style.opacity = '0'; setTimeout(function () { el.remove(); }, 450); }
+        }
+      }, 60);
+    })();
+  </script>
+  <!-- 自定义引导：CanvasKit 使用本地资源，避免依赖 gstatic CDN（离线/内网可用） -->
+  <script>
+    {{flutter_js}}
+    {{flutter_build_config}}
+    _flutter.loader.load({
+      config: {
+        canvasKitBaseUrl: "/canvaskit/"
+      }
+    });
+  </script>
+</body>
+</html>

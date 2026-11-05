@@ -1,0 +1,35 @@
+node_modules
+dist
+.DS_Store
+*.local
+.vite
+e2e/*.png
+e2e/*.jpg
+e2e/*.jpeg
+app_home.png
+e2e/compare_out/
+
+# 旧版原生原型（已被 src/ 的 Vue 工程取代，保留在磁盘仅供参考）
+app/
+smoke_test.py
+
+# Flutter + Rust 工程
+rust_core/target/
+quanzi_flutter/build/
+quanzi_flutter/.dart_tool/
+# 站点发布产物（由 flutter build web 复制生成）
+quanzi_flutter/site_publish/
+# 本地打包的中文字体（系统字体临时方案，体积大且涉及授权，不入库；后续替换为开源 Noto Sans SC）
+quanzi_flutter/assets/fonts/
+.flutter-plugins*
+*.iml
+
+# 字体子集化用的 Python 环境（tool/subset_*.py 需要）
+.venv-font/
+# Playwright 自动化临时产物
+.playwright-cli/
+quanzi_flutter/.playwright-cli/
+
+# WorkBuddy 工具态（非项目源码，不入库）
+.workbuddy/
+.wbapp_*.genie

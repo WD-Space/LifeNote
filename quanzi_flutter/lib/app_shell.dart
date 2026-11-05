@@ -1,0 +1,566 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'app_state.dart';
+import 'models.dart';
+import 'theme.dart';
+import 'screens/auth.dart';
+import 'screens/feed_home.dart';
+import 'screens/discover.dart';
+import 'screens/message.dart';
+import 'screens/profile.dart';
+import 'screens/note_detail.dart';
+import 'screens/publish.dart';
+import 'screens/chat.dart';
+import 'screens/notify.dart';
+import 'screens/search.dart';
+import 'screens/topic.dart';
+import 'screens/settings.dart';
+import 'screens/edit_profile.dart';
+import 'screens/account_security.dart';
+import 'screens/admin.dart';
+import 'screens/app_view.dart';
+import 'screens/site_blocked.dart';
+import 'site_guard.dart';
+
+/// 根外壳：根据会话状态切换 登录 / 引导 / 主框架。
+class AppShell extends StatelessWidget {
+  const AppShell({super.key});
+
+  /// 同时监听会话与站点白名单（白名单在后台改完即时生效）。
+  static final Listenable _listeners =
+      Listenable.merge([appState, SiteGuard.instance]);
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _listeners,
+      builder: (context, _) {
+        // 域名不在白名单：直接拦截，不加载任何内容
+        if (!SiteGuard.instance.allowed) return const SiteBlockedScreen();
+        // 自绘导航栈：系统返回键与页面内返回保持一致（登录页可退回原页面）
+        return PopScope(
+          canPop: !appState.canGoBack,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) appState.pop();
+          },
+          child: switch (appState.step) {
+            'onboarding' => const OnboardingScreen(),
+            'loading' => const QBootSplash(),
+            // 登录页不再占据首屏：未登录进游客首页，需要时由导航栈压入
+            _ => const HomeShell(),
+          },
+        );
+      },
+    );
+  }
+}
+
+Widget _buildPage(PageState p) {
+  switch (p.id) {
+    case 'feed':
+      return const FeedHome();
+    case 'login':
+      // 按需压栈的登录页：取消可退回触发登录的页面
+      return const LoginScreen();
+    case 'discover':
+      return const Discover();
+    case 'message':
+      return const MessageScreen();
+    case 'profile':
+      return const ProfileScreen();
+    case 'noteDetail':
+      return NoteDetail(p.args as String);
+    case 'publish':
+      return Publish(
+        edit: p.args is Note ? p.args as Note : null,
+        initialKind: p.args is String ? p.args as String : null,
+      );
+    case 'admin':
+      return const AdminScreen();
+    case 'chat':
+      return Chat(p.args as String);
+    case 'notify':
+      return const NotifyScreen();
+    case 'search':
+      return const SearchScreen();
+    case 'topic':
+      return TopicScreen(p.args as String);
+    case 'settings':
+      return const Settings();
+    case 'editProfile':
+      return const EditProfile();
+    case 'accountSecurity':
+      return const AccountSecurity();
+    case 'appView':
+      return AppView(p.args as dynamic);
+    default:
+      return const FeedHome();
+  }
+}
+
+/// 主框架：窄屏（手机/平板）底部导航，宽屏（桌面）左侧导航。
+class HomeShell extends StatelessWidget {
+  const HomeShell({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) {
+        final page = _animatedPage(appState.current);
+        final wide = MediaQuery.of(context).size.width >= 900;
+        // 登录页是独立页面，宽屏下也不显示侧栏导航
+        final showSide = wide && appState.current.id != 'login';
+
+        Widget content;
+        if (showSide) {
+          content = Row(
+            children: [
+              _sideNav(context),
+              Expanded(child: page),
+            ],
+          );
+        } else {
+          content = Scaffold(
+            body: page,
+            bottomNavigationBar: appState.showNav ? _bottomNav() : null,
+          );
+        }
+
+        return Stack(
+          children: [
+            content,
+            // 轻提示：淡入上浮，最多两行，超出屏幕宽度时自适应
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: wide ? 32 : 100,
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                              begin: const Offset(0, 0.35), end: Offset.zero)
+                          .animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: appState.toast == null
+                      ? const SizedBox.shrink()
+                      : Center(
+                          child: Container(
+                            key: ValueKey(appState.toast),
+                            constraints: const BoxConstraints(maxWidth: 330),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 11),
+                            decoration: BoxDecoration(
+                              color: const Color(0xF0202020),
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Color(0x33000000),
+                                    blurRadius: 16,
+                                    offset: Offset(0, 6)),
+                              ],
+                            ),
+                            child: Text(
+                              appState.toast!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13.5,
+                                  height: 1.4),
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// 页面转场：主 Tab 之间淡入，进入子页面右侧滑入、返回左侧滑出。
+  /// 底部导航/侧栏在外层 Scaffold，不参与动画，切换时保持稳定。
+  Widget _animatedPage(PageState p) {
+    final key = '${p.id}:${p.args is String ? p.args : (p.args?.hashCode ?? '')}';
+    return _PageTransition(
+      pageKey: key,
+      isRoot: AppState.tabs.contains(p.id),
+      child: _buildPage(p),
+    );
+  }
+
+  Widget _bottomNav() {
+    // 对齐原型：首页 / 发现 / [中央发布圆钮] / 消息(红点) / 我
+    final items = [
+      ('feed', Icons.home_outlined, Icons.home, '首页'),
+      ('discover', Icons.explore_outlined, Icons.explore, '发现'),
+      ('message', Icons.chat_bubble_outline, Icons.chat_bubble, '消息'),
+      ('profile', Icons.person_outline, Icons.person, '我'),
+    ];
+    Widget slot(int index) {
+      if (index == 2) return _publishSlot();
+      final it = items[index < 2 ? index : index - 1];
+      final on = appState.current.id == it.$1;
+      return Center(
+        child: _NavItem(
+          id: it.$1,
+          icon: on ? it.$3 : it.$2,
+          label: it.$4,
+          selected: on,
+          badge: it.$1 == 'message' ? appState.unread : 0,
+        ),
+      );
+    }
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Color(0xFFF0F0F0))),
+        boxShadow: [
+          BoxShadow(
+              color: Color(0x0A000000), blurRadius: 12, offset: Offset(0, -4))
+        ],
+      ),
+      height: 60,
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: List.generate(5, (i) => Expanded(child: slot(i))),
+        ),
+      ),
+    );
+  }
+
+  /// 底部导航中央的发布圆钮（对齐原型，带按压回弹与轻触感）。
+  Widget _publishSlot() {
+    return Center(
+      child: QPressable(
+        pressedScale: 0.9,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          appState.push('publish');
+        },
+        child: Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            gradient: kBrandGradient,
+            borderRadius: BorderRadius.circular(25),
+            border: Border.all(color: Colors.white, width: 2.5),
+            boxShadow: [
+              BoxShadow(
+                  color: kBrand.withValues(alpha: 0.38),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5))
+            ],
+          ),
+          child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
+        ),
+      ),
+    );
+  }
+
+  Widget _sideNav(BuildContext context) {
+    return Container(
+      width: 220,
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(right: BorderSide(color: kLine)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 12, bottom: 24),
+            child: Text('圈子',
+                style: TextStyle(
+                    fontSize: 22, fontWeight: FontWeight.bold, color: kBrand)),
+          ),
+          ..._navColumn(),
+          const Spacer(),
+          OutlinedButton.icon(
+            onPressed: () => appState.push('publish'),
+            icon: const Icon(Icons.edit, size: 16),
+            label: const Text('发布笔记'),
+            style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: kBrand),
+                foregroundColor: kBrand),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _navColumn() {
+    final items = [
+      ('feed', Icons.home_outlined, Icons.home, '首页'),
+      ('discover', Icons.explore_outlined, Icons.explore, '发现'),
+      ('message', Icons.chat_bubble_outline, Icons.chat_bubble, '消息'),
+      ('profile', Icons.person_outline, Icons.person, '我'),
+    ];
+    return items.map((it) {
+      final on = appState.current.id == it.$1;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: _NavItem(
+          id: it.$1,
+          icon: on ? it.$3 : it.$2,
+          label: it.$4,
+          selected: on,
+          badge: it.$1 == 'message' ? appState.unread : 0,
+          vertical: true,
+        ),
+      );
+    }).toList();
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  final String id;
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final int badge;
+  final bool vertical;
+  const _NavItem(
+      {required this.id,
+      required this.icon,
+      required this.label,
+      required this.selected,
+      this.badge = 0,
+      this.vertical = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? kBrand : kSub;
+    final iconW = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        AnimatedScale(
+          scale: selected ? 1.08 : 1.0,
+          duration: kDurFast,
+          curve: Curves.easeOutCubic,
+          child: Icon(icon, color: color, size: 24),
+        ),
+        if (badge > 0)
+          Positioned(
+            right: -6,
+            top: -4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(
+                  color: kBrand2, borderRadius: BorderRadius.circular(8)),
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              child: Text('$badge',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 10)),
+            ),
+          ),
+      ],
+    );
+
+    void onTap() {
+      HapticFeedback.selectionClick();
+      if (id == 'profile' && !appState.showNav) {
+        // 从子页面返回主 Tab
+        appState.goTab(id);
+        return;
+      }
+      appState.goTab(id);
+    }
+
+    if (vertical) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? kBrand.withValues(alpha: 0.08) : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              iconW,
+              const SizedBox(width: 12),
+              Text(label,
+                  style: TextStyle(
+                      color: color,
+                      fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
+            ],
+          ),
+        ),
+      );
+    }
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          iconW,
+          const SizedBox(height: kSpace1),
+          Text(label,
+              style: TextStyle(
+                  color: color,
+                  fontSize: kFontXs,
+                  fontWeight:
+                      selected ? FontWeight.w700 : FontWeight.w500)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 页面转场器。
+///
+/// `appState` 用的是自定义栈（非 Navigator），所以转场在这里自己做：
+/// 记住上一次页面是否为根 Tab，据此判断本次是「进入子页」还是「返回」，
+/// 主 Tab 之间切换只做淡入，避免每次切 Tab 都整屏左右滑动。
+class _PageTransition extends StatefulWidget {
+  final String pageKey;
+  final bool isRoot;
+  final Widget child;
+
+  const _PageTransition({
+    required this.pageKey,
+    required this.isRoot,
+    required this.child,
+  });
+
+  @override
+  State<_PageTransition> createState() => _PageTransitionState();
+}
+
+class _PageTransitionState extends State<_PageTransition> {
+  bool _lastRoot = true;
+  bool _forward = true;
+  bool _slide = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastRoot = widget.isRoot;
+  }
+
+  @override
+  void didUpdateWidget(covariant _PageTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pageKey != widget.pageKey) {
+      final fromRoot = _lastRoot;
+      final toRoot = widget.isRoot;
+      // Tab 之间切换只淡入；涉及子页的前进/返回都滑动。
+      _slide = !(fromRoot && toRoot);
+      // 从子页回到根 Tab = 返回（左侧滑出），其余为前进。
+      _forward = !(toRoot && !fromRoot);
+      _lastRoot = toRoot;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slide = _slide;
+    return AnimatedSwitcher(
+      duration: kDurNormal,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        fit: StackFit.expand,
+        children: [
+          ...previousChildren,
+          ?currentChild,
+        ],
+      ),
+      transitionBuilder: (child, anim) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        if (!slide) {
+          return FadeTransition(opacity: curved, child: child);
+        }
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset(_forward ? 0.12 : -0.12, 0),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+      child: KeyedSubtree(
+        key: ValueKey(widget.pageKey),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// 启动加载态：品牌化占位，替代裸转圈。
+class QBootSplash extends StatelessWidget {
+  const QBootSplash({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 76,
+              height: 76,
+              decoration: BoxDecoration(
+                gradient: kBrandGradient,
+                borderRadius: BorderRadius.circular(kRadiusLg),
+                boxShadow: [
+                  BoxShadow(
+                    color: kBrand.withValues(alpha: 0.28),
+                    blurRadius: 22,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.favorite_rounded,
+                  color: Colors.white, size: 36),
+            ),
+            const SizedBox(height: kSpace5),
+            const Text(
+              '圈子',
+              style: TextStyle(
+                fontSize: kFontXl,
+                fontWeight: FontWeight.bold,
+                color: kText,
+                letterSpacing: 2,
+              ),
+            ),
+            const SizedBox(height: kSpace2),
+            const Text(
+              '找到同频的人，分享真实生活',
+              style: TextStyle(fontSize: kFontSm, color: kSub),
+            ),
+            const SizedBox(height: kSpace8),
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2.2, color: kBrand),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
