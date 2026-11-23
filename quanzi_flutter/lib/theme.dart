@@ -1028,6 +1028,11 @@ class QAsyncImage extends StatelessWidget {
   final BoxFit fit;
   final BorderRadius borderRadius;
   final Widget? fallback;
+  /// 图片未加载时的占位高度。正文图没有固定 height 时必须给非零值，
+  /// 否则图片解码完成后会把下方内容整块下推（CLS）。
+  final double? skeletonHeight;
+  final int? cacheWidth;
+  final int? cacheHeight;
 
   const QAsyncImage(
     this.url, {
@@ -1037,6 +1042,9 @@ class QAsyncImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.borderRadius = BorderRadius.zero,
     this.fallback,
+    this.skeletonHeight,
+    this.cacheWidth,
+    this.cacheHeight,
   });
 
   @override
@@ -1048,6 +1056,9 @@ class QAsyncImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
+        gaplessPlayback: true,
         frameBuilder: (context, child, frame, wasSynchronous) {
           if (wasSynchronous) return child;
           return AnimatedSwitcher(
@@ -1057,7 +1068,7 @@ class QAsyncImage extends StatelessWidget {
                 ? QSkeleton(
                     key: const ValueKey('q_skeleton'),
                     width: width ?? double.infinity,
-                    height: height ?? 0,
+                    height: height ?? skeletonHeight ?? 0,
                     radius: 0,
                   )
                 : SizedBox(

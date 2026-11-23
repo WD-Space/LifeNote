@@ -1,0 +1,98 @@
+{
+  "all": [
+    {
+      "rule": "cover_inline_tween",
+      "hit": false,
+      "detail": "详情页头图内联 Tween，rebuild 会重播动画",
+      "known": false
+    },
+    {
+      "rule": "intro_height_null",
+      "hit": false,
+      "detail": "正文图无占位高度，加载后 CLS",
+      "known": false
+    },
+    {
+      "rule": "image_no_cache:lightbox",
+      "hit": true,
+      "detail": "Image.network 未设置 cacheWidth",
+      "known": true
+    },
+    {
+      "rule": "switch_tab_clear",
+      "hit": true,
+      "detail": "切换关注/推荐时立即清空列表",
+      "known": true
+    },
+    {
+      "rule": "estimate_height_82",
+      "hit": true,
+      "detail": "瀑布流估高写死 82",
+      "known": true
+    },
+    {
+      "rule": "comment_text_setstate",
+      "hit": true,
+      "detail": "评论输入每字符 setState 整页",
+      "known": true
+    },
+    {
+      "rule": "tab_not_kept",
+      "hit": false,
+      "detail": "主 Tab 未常驻，往返会重建",
+      "known": false
+    },
+    {
+      "rule": "skeleton_repeat",
+      "hit": true,
+      "detail": "每个骨架独立 repeat ticker",
+      "known": true
+    },
+    {
+      "rule": "loader_bg_mismatch",
+      "hit": true,
+      "detail": "启动 loader 底色与 kBg 不一致",
+      "known": true
+    }
+  ],
+  "known": [
+    {
+      "rule": "image_no_cache:lightbox",
+      "hit": true,
+      "detail": "Image.network 未设置 cacheWidth",
+      "known": true
+    },
+    {
+      "rule": "switch_tab_clear",
+      "hit": true,
+      "detail": "切换关注/推荐时立即清空列表",
+      "known": true
+    },
+    {
+      "rule": "estimate_height_82",
+      "hit": true,
+      "detail": "瀑布流估高写死 82",
+      "known": true
+    },
+    {
+      "rule": "comment_text_setstate",
+      "hit": true,
+      "detail": "评论输入每字符 setState 整页",
+      "known": true
+    },
+    {
+      "rule": "skeleton_repeat",
+      "hit": true,
+      "detail": "每个骨架独立 repeat ticker",
+      "known": true
+    },
+    {
+      "rule": "loader_bg_mismatch",
+      "hit": true,
+      "detail": "启动 loader 底色与 kBg 不一致",
+      "known": true
+    }
+  ],
+  "fresh": [],
+  "passed": true
+}

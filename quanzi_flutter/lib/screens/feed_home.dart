@@ -194,6 +194,7 @@ class _FeedHomeState extends State<FeedHome> {
         await _load();
       },
       child: SingleChildScrollView(
+        key: const PageStorageKey('feed_home_scroll'),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(top: kSpace2, bottom: kSpace4),
         child: Column(

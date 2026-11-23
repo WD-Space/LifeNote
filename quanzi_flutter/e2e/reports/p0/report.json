@@ -1,0 +1,76 @@
+{
+  "round": "p0",
+  "url": "http://127.0.0.1:8787?demo=1",
+  "viewport": [
+    390,
+    844
+  ],
+  "steps": [
+    {
+      "name": "boot",
+      "ok": true,
+      "detail": "e2e/reports/p0/01_boot.png"
+    },
+    {
+      "name": "onboarding_skip",
+      "ok": true,
+      "detail": "e2e/reports/p0/02_home.png"
+    },
+    {
+      "name": "search",
+      "ok": true,
+      "detail": "e2e/reports/p0/03_search.png"
+    },
+    {
+      "name": "search_back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "detail_typing",
+      "ok": true,
+      "detail": {
+        "first": "e2e/reports/p0/04_detail.png",
+        "typing": "e2e/reports/p0/05_detail_typing_100ms.png",
+        "settled": "e2e/reports/p0/06_detail_typing_600ms.png"
+      }
+    },
+    {
+      "name": "detail_back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "tab_roundtrip",
+      "ok": true,
+      "detail": {
+        "before": "e2e/reports/p0/07_home_scrolled.png",
+        "discover": "e2e/reports/p0/08_discover.png",
+        "after": "e2e/reports/p0/09_home_return.png"
+      }
+    },
+    {
+      "name": "message_tab",
+      "ok": true,
+      "detail": "e2e/reports/p0/10_message.png"
+    },
+    {
+      "name": "profile_tab",
+      "ok": true,
+      "detail": "e2e/reports/p0/11_profile.png"
+    },
+    {
+      "name": "publish",
+      "ok": true,
+      "detail": "e2e/reports/p0/12_publish.png"
+    },
+    {
+      "name": "publish_back",
+      "ok": true,
+      "detail": null
+    }
+  ],
+  "console_errors": [],
+  "network_errors": [],
+  "fatal": []
+}

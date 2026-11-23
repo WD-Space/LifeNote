@@ -1,0 +1,490 @@
+{
+  "baseline": "e2e/baseline",
+  "current": "e2e/reports/p0",
+  "max_ratio": 0.25,
+  "results": [
+    {
+      "name": "01_boot.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "02_home.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "03_search.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "04_detail.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "05_detail_typing_100ms.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "06_detail_typing_600ms.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "07_home_scrolled.png",
+      "changed_ratio": 0.0,
+      "bbox": [
+        384,
+        442,
+        390,
+        774
+      ],
+      "mean_diff": 0.01,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "08_discover.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "09_home_return.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "10_message.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "11_profile.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    },
+    {
+      "name": "12_publish.png",
+      "changed_ratio": 0.0,
+      "bbox": null,
+      "mean_diff": 0.0,
+      "top_regions": [
+        {
+          "x": 0,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 96,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 144,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 192,
+          "y": 0,
+          "ratio": 0.0
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "ratio": 0.0
+        }
+      ]
+    }
+  ],
+  "pair_results": [
+    {
+      "pair": [
+        "05_detail_typing_100ms.png",
+        "06_detail_typing_600ms.png"
+      ],
+      "ratio": 0.0,
+      "limit": 0.01,
+      "ok": true
+    },
+    {
+      "pair": [
+        "07_home_scrolled.png",
+        "09_home_return.png"
+      ],
+      "ratio": 0.006,
+      "limit": 0.01,
+      "ok": true
+    }
+  ],
+  "failures": [],
+  "passed": true
+}

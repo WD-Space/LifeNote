@@ -1,14 +1,10 @@
 {
   "version": 1,
   "known_patterns": [
-    "cover_inline_tween",
-    "intro_height_null",
-    "image_no_cache:theme",
     "image_no_cache:lightbox",
     "switch_tab_clear",
     "estimate_height_82",
     "comment_text_setstate",
-    "tab_not_kept",
     "skeleton_repeat",
     "loader_bg_mismatch"
   ],
@@ -30,6 +26,10 @@
     "duplicate CSP frame-src",
     "Total messages: 0",
     "Returning 0 messages"
+  ],
+  "expect_equal_pairs": [
+    ["05_detail_typing_100ms.png", "06_detail_typing_600ms.png", 0.01],
+    ["07_home_scrolled.png", "09_home_return.png", 0.01]
   ],
   "next_round": []
 }

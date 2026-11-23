@@ -44,9 +44,14 @@ def collect() -> list[dict]:
         bool(re.search(r"TweenAnimationBuilder<double>\([\s\S]{0,500}?Tween\(", detail)),
         "详情页头图内联 Tween，rebuild 会重播动画",
     ))
+    height_null_hits = []
+    for m in re.finditer(r"QAsyncImage\([\s\S]{0,800}?height:\s*null", detail):
+        window = detail[m.start() : m.start() + 1400]
+        if "skeletonHeight" not in window:
+            height_null_hits.append(m)
     out.append(rule(
         "intro_height_null",
-        bool(re.search(r"QAsyncImage\([\s\S]{0,600}?height:\s*null", detail)),
+        bool(height_null_hits),
         "正文图无占位高度，加载后 CLS",
     ))
 

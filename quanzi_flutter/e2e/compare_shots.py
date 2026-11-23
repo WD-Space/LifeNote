@@ -60,6 +60,8 @@ def main() -> int:
 
     base_dir = pathlib.Path(args.baseline)
     cur_dir = pathlib.Path(args.current)
+    checks_path = base_dir / "checks.json"
+    checks = json.loads(checks_path.read_text(encoding="utf-8")) if checks_path.exists() else {}
     results = []
     failures = []
     for p in sorted(base_dir.glob("*.png")):
@@ -72,11 +74,28 @@ def main() -> int:
         if r["changed_ratio"] > args.max_ratio:
             failures.append({"name": p.name, "error": f"ratio {r['changed_ratio']} > {args.max_ratio}"})
 
+    # 关键行为断言：这些截图对必须几乎一致（动画不重播 / Tab 往返保留位置）。
+    pair_results = []
+    for pair in checks.get("expect_equal_pairs", []):
+        a, b = pair[0], pair[1]
+        limit = pair[2] if len(pair) > 2 else 0.01
+        pa, pb = cur_dir / a, cur_dir / b
+        if not pa.exists() or not pb.exists():
+            pair_results.append({"pair": [a, b], "ok": False, "error": "missing screenshot"})
+            failures.append({"pair": [a, b], "error": "missing screenshot"})
+            continue
+        r = diff_one(pa, pb)
+        ok = r["changed_ratio"] <= limit
+        pair_results.append({"pair": [a, b], "ratio": r["changed_ratio"], "limit": limit, "ok": ok})
+        if not ok:
+            failures.append({"pair": [a, b], "error": f"ratio {r['changed_ratio']} > {limit}"})
+
     report = {
         "baseline": display(base_dir),
         "current": display(cur_dir),
         "max_ratio": args.max_ratio,
         "results": results,
+        "pair_results": pair_results,
         "failures": failures,
         "passed": not failures,
     }

@@ -102,15 +102,29 @@ Widget _buildPage(PageState p) {
 class HomeShell extends StatelessWidget {
   const HomeShell({super.key});
 
+  /// 主 Tab 常驻：切回时保留滚动位置与已加载数据，不再重新走骨架/网络。
+  /// key 用于 PageStorage，滚动容器自身仍会另设 PageStorageKey。
+  static const List<Widget> _tabPages = [
+    FeedHome(key: PageStorageKey('tab_feed')),
+    Discover(key: PageStorageKey('tab_discover')),
+    MessageScreen(key: PageStorageKey('tab_message')),
+    ProfileScreen(key: PageStorageKey('tab_profile')),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: appState,
       builder: (context, _) {
-        final page = _animatedPage(appState.current);
+        final current = appState.current;
+        final isRoot = AppState.tabs.contains(current.id);
+        // Tab 之间只淡入、不换 child，避免销毁重建；子页继续走侧滑转场。
+        final page = isRoot
+            ? _TabFade(tabId: current.id, child: _rootTabs(current.id))
+            : _animatedPage(current);
         final wide = MediaQuery.of(context).size.width >= 900;
         // 登录页是独立页面，宽屏下也不显示侧栏导航
-        final showSide = wide && appState.current.id != 'login';
+        final showSide = wide && current.id != 'login';
 
         Widget content;
         if (showSide) {
@@ -194,6 +208,14 @@ class HomeShell extends StatelessWidget {
       pageKey: key,
       isRoot: AppState.tabs.contains(p.id),
       child: _buildPage(p),
+    );
+  }
+
+  Widget _rootTabs(String id) {
+    final index = AppState.tabs.indexOf(id);
+    return IndexedStack(
+      index: index < 0 ? 0 : index,
+      children: _tabPages,
     );
   }
 
@@ -418,6 +440,51 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 主 Tab 淡入：child 是常驻 IndexedStack，切换只播放透明度，不替换 child。
+/// 这样既保留 tab 状态，也不会丢掉之前 tab 之间淡入的手感。
+class _TabFade extends StatefulWidget {
+  final String tabId;
+  final Widget child;
+  const _TabFade({required this.tabId, required this.child});
+
+  @override
+  State<_TabFade> createState() => _TabFadeState();
+}
+
+class _TabFadeState extends State<_TabFade> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: kDurFast,
+  );
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.value = 1;
+  }
+
+  @override
+  void didUpdateWidget(covariant _TabFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabId != widget.tabId) _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FadeTransition(opacity: _curve, child: widget.child);
 }
 
 /// 页面转场器。

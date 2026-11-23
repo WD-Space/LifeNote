@@ -604,25 +604,38 @@ class _NoteDetailState extends State<NoteDetail> {
                       child: buildVideoView(u, fit: BoxFit.contain),
                     ),
                   )
-                : GestureDetector(
-                    onTap: () => openImageLightbox(
-                      context,
-                      gallery,
-                      initialIndex: gallery.indexOf(u),
-                    ),
-                    child: QAsyncImage(
-                      u,
-                      width: double.infinity,
-                      height: null,
-                      borderRadius: BorderRadius.circular(kRadiusMd),
-                      fallback: Container(
-                        height: 160,
-                        color: kField,
-                        alignment: Alignment.center,
-                        child: const Icon(Icons.broken_image_outlined,
-                            color: kSub, size: 26),
-                      ),
-                    ),
+                : LayoutBuilder(
+                    builder: (ctx, constraints) {
+                      // 正文图没有固定高度：先按 4:3 给出占位，避免图片到达时 CLS。
+                      final placeholderH = constraints.maxWidth / 1.33;
+                      final dpr = MediaQuery.devicePixelRatioOf(ctx);
+                      final cacheW = (constraints.maxWidth * dpr)
+                          .clamp(320.0, 1440.0)
+                          .round();
+                      return GestureDetector(
+                        onTap: () => openImageLightbox(
+                          context,
+                          gallery,
+                          initialIndex: gallery.indexOf(u),
+                        ),
+                        child: QAsyncImage(
+                          u,
+                          width: double.infinity,
+                          height: null,
+                          fit: BoxFit.contain,
+                          skeletonHeight: placeholderH,
+                          cacheWidth: cacheW,
+                          borderRadius: BorderRadius.circular(kRadiusMd),
+                          fallback: Container(
+                            height: placeholderH,
+                            color: kField,
+                            alignment: Alignment.center,
+                            child: const Icon(Icons.broken_image_outlined,
+                                color: kSub, size: 26),
+                          ),
+                        ),
+                      );
+                    },
                   ),
           ),
       ],
@@ -654,17 +667,7 @@ class _NoteDetailState extends State<NoteDetail> {
           onTap: () => openImageLightbox(context, gallery, initialIndex: 0),
           // 封面打开时的"落位"微动效：淡入 + 轻微放大（360ms easeOutCubic），
           // 让进入详情更有呼吸感，不影响图片加载自身的淡入。
-          child: TweenAnimationBuilder<double>(
-            duration: const Duration(milliseconds: 360),
-            curve: Curves.easeOutCubic,
-            tween: Tween(begin: 0.0, end: 1.0),
-            builder: (context, t, child) => Opacity(
-              opacity: t.clamp(0.0, 1.0),
-              child: Transform.scale(
-                scale: 0.96 + 0.04 * t,
-                child: child,
-              ),
-            ),
+          child: _CoverReveal(
             child: LayoutBuilder(
               builder: (ctx, c) {
                 // 详情页头图按原始比例完整展示，不裁切（小红书式）。
@@ -810,6 +813,58 @@ class _NoteDetailState extends State<NoteDetail> {
     );
   }
 
+}
+
+/// 封面一次性入场动效。
+/// 旧实现把 TweenAnimationBuilder 写在 build() 里，评论输入/点赞/关注每次 setState
+/// 都会新建 Tween 并重播 360ms 淡入缩放；这里把 controller 绑定 State 生命周期，
+/// 只在进入详情时播放一次。
+class _CoverReveal extends StatefulWidget {
+  final Widget child;
+  const _CoverReveal({required this.child});
+
+  @override
+  State<_CoverReveal> createState() => _CoverRevealState();
+}
+
+class _CoverRevealState extends State<_CoverReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _curve,
+      child: widget.child,
+      builder: (context, child) {
+        final t = _curve.value.clamp(0.0, 1.0);
+        return Opacity(
+          opacity: t,
+          child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
+        );
+      },
+    );
+  }
 }
 
 /// 详情页加载骨架：封面 + 作者 + 标题 + 正文 + 统计行，结构与真实内容对齐。
