@@ -7,6 +7,8 @@ import 'models.dart';
 const Color kBrand = Color(0xFFFF6B35);
 const Color kBrand2 = Color(0xFFFF2442);
 const Color kBrandSoft = Color(0xFFFFF2EC);
+/// 品牌深橙红：白底上的文字/图标用它，比亮橙对比度更高、更高级。
+const Color kBrandDeep = Color(0xFFE8471C);
 
 // —— 中性色 ——
 const Color kLine = Color(0xFFEDEDED);
@@ -19,12 +21,18 @@ const Color kField = Color(0xFFF4F4F6);
 const double kRadius = 16;
 const double kRadiusSm = 12;
 
+/// 卡片阴影：双层（近处轻定位 + 远处柔扩散），比单层更贴合、更有浮起感。
 const List<BoxShadow> kCardShadow = [
   BoxShadow(
-    color: Color(0x0D000000),
-    blurRadius: 14,
-    offset: Offset(0, 4),
-    spreadRadius: -2,
+    color: Color(0x0A000000),
+    blurRadius: 6,
+    offset: Offset(0, 2),
+  ),
+  BoxShadow(
+    color: Color(0x08000000),
+    blurRadius: 20,
+    offset: Offset(0, 8),
+    spreadRadius: -4,
   ),
 ];
 
@@ -56,7 +64,8 @@ const double kInputRadius = 14;
 // —— 字号阶梯（逻辑 pt；正文下限 12，仅角标允许 10）——
 const double kFontDisplay = 28; // 首启/营销大标题
 const double kFontXl = 22; // 页面大标题
-const double kFontLg = 17; // 导航栏标题 / 段落标题
+const double kFontLg = 18; // 导航栏标题 / 段落标题（从 17 提一级，拉开层级）
+const double kFontCardTitle = 15; // 卡片标题：明显大于正文，撑起信息层级
 const double kFontMd = 15; // 副标题 / 按钮
 const double kFontBody = 14; // 正文
 const double kFontSm = 13; // 次要说明

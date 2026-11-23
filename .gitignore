@@ -33,3 +33,5 @@ quanzi_flutter/.playwright-cli/
 # WorkBuddy 工具态（非项目源码，不入库）
 .workbuddy/
 .wbapp_*.genie
+# UI 审查/自动化临时截图
+quanzi_flutter/e2e/audit_*.png

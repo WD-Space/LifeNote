@@ -645,25 +645,39 @@ class _NoteDetailState extends State<NoteDetail> {
         padding: const EdgeInsets.only(bottom: kSpace5),
         child: GestureDetector(
           onTap: () => openImageLightbox(context, gallery, initialIndex: 0),
-          child: LayoutBuilder(
-            builder: (ctx, c) {
-              // 详情页头图按原始比例完整展示，不裁切（小红书式）。
-              // 仅对极端比例做兜底，避免过长/过扁破坏阅读节奏。
-              double h = 210;
-              if (n.coverWidth > 0 && n.coverHeight > 0) {
-                h = c.maxWidth * n.coverHeight / n.coverWidth;
-              }
-              if (h > 1000) h = 1000;
-              if (h < 180) h = 180;
-              return QAsyncImage(
-                n.coverUrl!,
-                width: double.infinity,
-                height: h,
-                fit: BoxFit.cover,
-                borderRadius: BorderRadius.circular(kRadiusMd),
-                fallback: _emojiCover(n, withMargin: false),
-              );
-            },
+          // 封面打开时的"落位"微动效：淡入 + 轻微放大（360ms easeOutCubic），
+          // 让进入详情更有呼吸感，不影响图片加载自身的淡入。
+          child: TweenAnimationBuilder<double>(
+            duration: const Duration(milliseconds: 360),
+            curve: Curves.easeOutCubic,
+            tween: Tween(begin: 0.0, end: 1.0),
+            builder: (context, t, child) => Opacity(
+              opacity: t.clamp(0.0, 1.0),
+              child: Transform.scale(
+                scale: 0.96 + 0.04 * t,
+                child: child,
+              ),
+            ),
+            child: LayoutBuilder(
+              builder: (ctx, c) {
+                // 详情页头图按原始比例完整展示，不裁切（小红书式）。
+                // 仅对极端比例做兜底，避免过长/过扁破坏阅读节奏。
+                double h = 210;
+                if (n.coverWidth > 0 && n.coverHeight > 0) {
+                  h = c.maxWidth * n.coverHeight / n.coverWidth;
+                }
+                if (h > 1000) h = 1000;
+                if (h < 180) h = 180;
+                return QAsyncImage(
+                  n.coverUrl!,
+                  width: double.infinity,
+                  height: h,
+                  fit: BoxFit.cover,
+                  borderRadius: BorderRadius.circular(kRadiusMd),
+                  fallback: _emojiCover(n, withMargin: false),
+                );
+              },
+            ),
           ),
         ),
       );

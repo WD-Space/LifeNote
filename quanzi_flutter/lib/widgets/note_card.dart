@@ -89,10 +89,11 @@ class NoteCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                        height: 1.32,
+                        fontWeight: FontWeight.w800,
+                        fontSize: kFontCardTitle,
+                        height: 1.34,
                         color: kText,
+                        letterSpacing: -0.2,
                       ),
                     ),
                     // 审核状态角标（仅待审/被拒时出现，作者与管理员可见）

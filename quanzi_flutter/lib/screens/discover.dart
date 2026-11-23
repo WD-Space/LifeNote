@@ -8,6 +8,7 @@ import '../cloud_repo.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../users.dart';
+import '../widgets/emoji_icon.dart';
 
 /// 发现页 = Agent 应用集市：集市 banner、分类筛选、精选应用、应用列表。
 /// 有别于搜索页，这里只展示「可打开的 Agent 应用」。
@@ -73,8 +74,14 @@ class _DiscoverState extends State<Discover> {
 
   @override
   Widget build(BuildContext context) {
-    final featured = _apps.where((a) => a.url != null && a.url!.isNotEmpty).toList();
-    final list = _filtered;
+    // 精选（已上线）与下方列表互斥：避免同一批应用重复出现两遍。
+    // 仅在「全部」视图展示精选运营位；切到具体分类时精选让位给列表。
+    final showFeatured = _cat == '全部';
+    final featured = showFeatured
+        ? _apps.where((a) => a.url != null && a.url!.isNotEmpty).take(4).toList()
+        : <Note>[];
+    final featuredIds = featured.map((a) => a.id).toSet();
+    final list = _filtered.where((a) => !featuredIds.contains(a.id)).toList();
     return Scaffold(
       backgroundColor: kBg,
       appBar: AppBar(
@@ -96,37 +103,42 @@ class _DiscoverState extends State<Discover> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: kSpace5),
         children: [
-          // —— 集市 banner ——
+          // —— 集市 banner：白底 + 品牌点缀，克制不刺眼 ——
           Container(
-            margin: const EdgeInsets.all(kSpace3),
-            padding: const EdgeInsets.all(kSpace5),
+            margin: const EdgeInsets.fromLTRB(
+                kSpace3, kSpace3, kSpace3, kSpace4),
+            padding: const EdgeInsets.fromLTRB(
+                kSpace5, kSpace5, kSpace4, kSpace5),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [kBrand, kBrand2]),
-              borderRadius: BorderRadius.circular(kRadiusMd),
-              boxShadow: const [
-                BoxShadow(
-                    color: Color(0x33FF6B35),
-                    blurRadius: 14,
-                    offset: Offset(0, 6))
-              ],
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(kRadiusLg),
+              boxShadow: kCardShadow,
             ),
             child: Row(
               children: [
+                // 品牌色竖条作为视觉锚点，替代整块高饱和渐变
+                Container(
+                  width: 4,
+                  height: 46,
+                  margin: const EdgeInsets.only(right: kSpace4),
+                  decoration: BoxDecoration(
+                    gradient: kBrandGradient,
+                    borderRadius: BorderRadius.circular(kRadiusXs),
+                  ),
+                ),
                 const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Agent 应用集市',
                           style: TextStyle(
-                              color: Colors.white,
+                              color: kText,
                               fontSize: kFontXl,
-                              fontWeight: FontWeight.bold)),
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3)),
                       SizedBox(height: 6),
                       Text('AI 开发的小应用，点开即用',
-                          style: TextStyle(color: Colors.white70, fontSize: kFontSm)),
+                          style: TextStyle(color: kSub, fontSize: kFontSm)),
                     ],
                   ),
                 ),
@@ -134,14 +146,14 @@ class _DiscoverState extends State<Discover> {
                   onTap: () => appState.push('publish'),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: kSpace3, vertical: kSpace2),
+                        horizontal: kSpace4, vertical: kSpace2 + 2),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: kBrandSoft,
                       borderRadius: BorderRadius.circular(kRadiusLg),
                     ),
-                    child: const Text('+ 发布应用',
+                    child: const Text('+ 发布',
                         style: TextStyle(
-                            color: kBrand,
+                            color: kBrandDeep,
                             fontSize: kFontXs,
                             fontWeight: FontWeight.bold)),
                   ),
@@ -193,11 +205,20 @@ class _DiscoverState extends State<Discover> {
           const SizedBox(height: kSpace4),
           // —— 精选（已上线）横滑 ——
           if (featured.isNotEmpty) ...[
-            const Padding(
-              padding: EdgeInsets.fromLTRB(14, 0, 14, 8),
-              child: Text('🔥 精选 · 点开即用',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: kFontLg, color: kText)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+              child: Row(
+                children: [
+                  Icon(Icons.local_fire_department_rounded,
+                      size: kFontLg + 2, color: kBrand),
+                  const SizedBox(width: kSpace2),
+                  const Text('精选 · 点开即用',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: kFontLg,
+                          color: kText)),
+                ],
+              ),
             ),
             SizedBox(
               height: 150,
@@ -209,14 +230,17 @@ class _DiscoverState extends State<Discover> {
             ),
             const SizedBox(height: kSpace4),
           ],
-          // —— 全部应用列表 ——
-          Padding(
-            padding: const EdgeInsets.fromLTRB(kSpace4, 0, kSpace4, kSpace2),
-            child: Text(_cat == '全部' ? '全部应用' : '「$_cat」应用',
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: kFontLg, color: kText)),
-          ),
-          if (list.isEmpty)
+          // —— 更多应用列表（精选之外的；互斥避免重复）——
+          // 全部已在精选展示时不再显示空态，避免"更多应用下却没有应用"的语义矛盾。
+          if (list.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(kSpace4, 0, kSpace4, kSpace2),
+              child: Text(_cat == '全部' ? '更多应用' : '「$_cat」应用',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: kFontLg, color: kText)),
+            ),
+            ...list.map(_appRow),
+          ] else if (!showFeatured)
             const SizedBox(
               height: 200,
               child: QEmpty(
@@ -225,9 +249,7 @@ class _DiscoverState extends State<Discover> {
                 desc: '换个分类看看，或点右上角发布一个',
                 vertical: 24,
               ),
-            )
-          else
-            ...list.map(_appRow),
+            ),
         ],
       ),
     );
@@ -245,7 +267,7 @@ class _DiscoverState extends State<Discover> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(kRadiusMd),
-          border: Border.all(color: kLine),
+          boxShadow: kCardShadow,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,12 +278,13 @@ class _DiscoverState extends State<Discover> {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [kBrand, kBrand2]),
+                    color: kBrandSoft,
                     borderRadius: BorderRadius.circular(kRadiusXs),
                   ),
                   alignment: Alignment.center,
-                  child: Text(a.emoji,
-                      style: const TextStyle(fontSize: 22)),
+                  child: EmojiIcon(
+                      emoji: a.emoji, title: a.title,
+                      size: 22, color: kBrandDeep),
                 ),
                 const SizedBox(width: kSpace3),
                 Expanded(
@@ -291,7 +314,7 @@ class _DiscoverState extends State<Discover> {
                     style: TextStyle(
                         fontSize: kFontXs,
                         fontWeight: FontWeight.bold,
-                        color: offline ? kSub : kBrand)),
+                        color: offline ? kSub : kBrandDeep)),
               ],
             ),
           ],
@@ -323,7 +346,9 @@ class _DiscoverState extends State<Discover> {
                 borderRadius: BorderRadius.circular(kRadiusXs),
               ),
               alignment: Alignment.center,
-              child: Text(a.emoji, style: const TextStyle(fontSize: 28)),
+              child: EmojiIcon(
+                  emoji: a.emoji, title: a.title,
+                  size: 28, color: kBrandDeep),
             ),
             const SizedBox(width: kSpace3),
             Expanded(
@@ -384,17 +409,14 @@ class _DiscoverState extends State<Discover> {
               padding:
                   const EdgeInsets.symmetric(horizontal: kSpace4, vertical: kSpace2),
               decoration: BoxDecoration(
-                gradient: offline
-                    ? null
-                    : const LinearGradient(colors: [kBrand, kBrand2]),
-                color: offline ? kBg : null,
+                color: offline ? kBg : kBrandSoft,
                 borderRadius: BorderRadius.circular(kRadiusLg),
               ),
               child: Text(offline ? '提醒我' : '打开',
                   style: TextStyle(
                       fontSize: kFontXs,
                       fontWeight: FontWeight.bold,
-                      color: offline ? kSub : Colors.white)),
+                      color: offline ? kSub : kBrandDeep)),
             ),
           ],
         ),

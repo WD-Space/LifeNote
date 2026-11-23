@@ -121,16 +121,16 @@ class _FeedHomeState extends State<FeedHome> {
               onTap: () => appState.openLogin('登录后可以点赞、评论、发布内容'),
               child: Container(
                 height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: kSpace3),
+                padding: const EdgeInsets.symmetric(horizontal: kSpace4),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  gradient: kBrandGradient,
+                  color: kBrandSoft,
                   borderRadius: BorderRadius.circular(kRadiusLg),
                 ),
                 child: const Text(
                   '登录',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: kBrandDeep,
                     fontSize: kFontSm,
                     fontWeight: FontWeight.w600,
                   ),

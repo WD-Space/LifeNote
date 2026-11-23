@@ -5,6 +5,25 @@ import 'device_frame.dart';
 import 'site_guard.dart';
 import 'theme.dart';
 
+/// 全局滚动行为：消除 Web 端默认的蓝色 overscroll 光晕（一眼"网页套壳"的破绽），
+/// 并改用惯性/弹性滚动，贴近小红书式原生丝滑手感。
+class QuanziScrollBehavior extends ScrollBehavior {
+  const QuanziScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(
+      BuildContext context, Widget child, ScrollableDetails details) {
+    // 直接返回 child，去掉 GlowingOverscrollIndicator 蓝色光晕
+    return child;
+  }
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    // 惯性/弹性滚动：越界有回弹、松手有惯性，更接近原生 App
+    return const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+  }
+}
+
 void main() {
   appState.init();
   // 站点域名白名单：与首屏并行加载，拉到配置后才判定放行与否
@@ -33,6 +52,7 @@ class QuanziApp extends StatelessWidget {
           elevation: 0.5,
         ),
       ),
+      scrollBehavior: const QuanziScrollBehavior(),
       home: const DeviceFrame(child: AppShell()),
     );
   }
