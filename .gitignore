@@ -37,3 +37,4 @@ quanzi_flutter/.playwright-cli/
 quanzi_flutter/e2e/audit_*.png
 quanzi_flutter/e2e/final_*.png
 quanzi_flutter/e2e/timing_*.png
+quanzi_flutter/e2e/fw_*.png

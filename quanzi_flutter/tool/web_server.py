@@ -98,6 +98,68 @@ class Handler(BaseHTTPRequestHandler):
         rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
         return full, rel
 
+    def _serve_range(self, full, ext, head):
+        """处理媒体文件的 Range 请求；无 Range 头返回 False 走常规流程。"""
+        rng = self.headers.get("Range")
+        total = os.path.getsize(full)
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if not rng:
+            # 即便无 Range，也要声明接受字节范围，浏览器才会发起 Range 请求
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(total))
+            self.end_headers()
+            if not head:
+                with open(full, "rb") as f:
+                    while True:
+                        chunk = f.read(64 * 1024)
+                        if not chunk:
+                            break
+                        try:
+                            self.wfile.write(chunk)
+                        except (BrokenPipeError, ConnectionResetError):
+                            break
+            return True
+
+        # 只支持单区间 bytes=start-end
+        try:
+            unit, _, spec = rng.strip().partition("=")
+            if unit != "bytes" or "-" not in spec:
+                return False
+            s, _, e = spec.partition("-")
+            start = int(s) if s else 0
+            end = int(e) if e else total - 1
+            if start < 0 or end >= total or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % total)
+                self.end_headers()
+                return True
+        except (ValueError, AttributeError):
+            return False
+
+        length = end - start + 1
+        self.send_response(206)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, total))
+        self.send_header("Content-Length", str(length))
+        self.end_headers()
+        if not head:
+            with open(full, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        break
+                    try:
+                        self.wfile.write(chunk)
+                    except (BrokenPipeError, ConnectionResetError):
+                        break
+                    remaining -= len(chunk)
+        return True
+
     def _serve(self, head=False):
         full, rel = self._resolve()
         if full is None:
@@ -106,6 +168,13 @@ class Handler(BaseHTTPRequestHandler):
 
         ext = os.path.splitext(full)[1].lower()
         is_html = ext in (".html", ".htm")
+
+        # 视频/音频必须支持 HTTP Range，否则浏览器 <video> 无法拖动进度条、
+        # 部分浏览器甚至拒绝播放。命中 Range 时只回指定字节区间（206）。
+        if ext in (".mp4", ".webm", ".m4v", ".ogv", ".mp3", ".m4a"):
+            if self._serve_range(full, ext, head):
+                return
+
         accepts_gzip = "gzip" in self.headers.get("Accept-Encoding", "")
         etag = _etag(os.path.getsize(full), os.path.getmtime(full))
 

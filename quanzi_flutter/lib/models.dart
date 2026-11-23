@@ -84,10 +84,13 @@ class Note {
   bool get isImageText => kind == 'image_text';
 
   /// 是否为视频文件路径（按扩展名判断）。
+  /// 忽略 URL 的 query/fragment（签名地址常带 ?token=...），只看路径部分的扩展名。
   static bool pathIsVideo(String p) {
-    final n = p.toLowerCase();
+    var n = p.toLowerCase();
+    final q = n.indexOf(RegExp(r'[?#]'));
+    if (q >= 0) n = n.substring(0, q);
     for (final ext in const ['mp4', 'webm', 'mov', 'm4v', 'ogv']) {
-      if (n.endsWith(ext)) return true;
+      if (n.endsWith('.$ext')) return true;
     }
     return false;
   }

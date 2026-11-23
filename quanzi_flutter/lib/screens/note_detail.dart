@@ -598,9 +598,10 @@ class _NoteDetailState extends State<NoteDetail> {
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(kRadiusMd),
                     child: SizedBox(
-                      height: 210,
+                      // 竖版视频给更高容器 + contain 完整显示，避免被裁成扁条
+                      height: 260,
                       width: double.infinity,
-                      child: buildVideoView(u),
+                      child: buildVideoView(u, fit: BoxFit.contain),
                     ),
                   )
                 : GestureDetector(
@@ -629,11 +630,17 @@ class _NoteDetailState extends State<NoteDetail> {
   }
 
   /// 画廊图片列表：封面 + 正文图片（去重），供点图全屏查看。
+  /// 视频不进画廊——它是原生播放器，点开应播放而非当图片放大。
   List<String> _gallery(Note n) {
     final list = <String>[];
-    if (n.coverUrl != null && n.coverUrl!.isNotEmpty) list.add(n.coverUrl!);
+    if (n.coverUrl != null && n.coverUrl!.isNotEmpty &&
+        !Note.pathIsVideo(n.coverUrl!)) {
+      list.add(n.coverUrl!);
+    }
     for (final u in n.mediaUrls) {
-      if (u.isNotEmpty && u != n.coverUrl) list.add(u);
+      if (u.isNotEmpty && u != n.coverUrl && !Note.pathIsVideo(u)) {
+        list.add(u);
+      }
     }
     return list;
   }
