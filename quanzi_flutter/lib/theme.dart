@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_state.dart';
@@ -605,25 +607,54 @@ class QSkeleton extends StatefulWidget {
   State<QSkeleton> createState() => _QSkeletonState();
 }
 
-class _QSkeletonState extends State<QSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1300),
-  )..repeat();
+/// 全站共享的 shimmer 时钟。
+/// 旧版每个 QSkeleton 都持有自己的 AnimationController..repeat()，首屏二十多个
+/// 骨架会同时起 ticker；这里改成单例 30fps Timer，并按引用计数自动启停。
+class QShimmerTicker {
+  QShimmerTicker._();
+
+  static final QShimmerTicker instance = QShimmerTicker._();
+
+  final ValueNotifier<double> value = ValueNotifier<double>(0);
+  Timer? _timer;
+  int _users = 0;
+
+  void acquire() {
+    _users++;
+    if (_timer != null) return;
+    _timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
+      value.value = (value.value + 0.026) % 1.0;
+    });
+  }
+
+  void release() {
+    if (_users > 0) _users--;
+    if (_users == 0) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+}
+
+class _QSkeletonState extends State<QSkeleton> {
+  @override
+  void initState() {
+    super.initState();
+    QShimmerTicker.instance.acquire();
+  }
 
   @override
   void dispose() {
-    _c.dispose();
+    QShimmerTicker.instance.release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _c,
+      animation: QShimmerTicker.instance.value,
       builder: (context, _) {
-        final t = _c.value;
+        final t = QShimmerTicker.instance.value.value;
         return ShaderMask(
           blendMode: BlendMode.srcATop,
           shaderCallback: (bounds) => LinearGradient(

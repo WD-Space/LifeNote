@@ -1,0 +1,55 @@
+{
+  "all": [
+    {
+      "rule": "cover_inline_tween",
+      "hit": false,
+      "detail": "详情页头图内联 Tween，rebuild 会重播动画",
+      "known": false
+    },
+    {
+      "rule": "intro_height_null",
+      "hit": false,
+      "detail": "正文图无占位高度，加载后 CLS",
+      "known": false
+    },
+    {
+      "rule": "switch_tab_clear",
+      "hit": false,
+      "detail": "切换关注/推荐时立即清空列表",
+      "known": false
+    },
+    {
+      "rule": "estimate_height_82",
+      "hit": false,
+      "detail": "瀑布流估高写死 82",
+      "known": false
+    },
+    {
+      "rule": "comment_text_setstate",
+      "hit": false,
+      "detail": "评论输入每字符无条件 setState 整页",
+      "known": false
+    },
+    {
+      "rule": "tab_not_kept",
+      "hit": false,
+      "detail": "主 Tab 未常驻，往返会重建",
+      "known": false
+    },
+    {
+      "rule": "skeleton_repeat",
+      "hit": false,
+      "detail": "每个骨架独立 repeat ticker",
+      "known": false
+    },
+    {
+      "rule": "loader_bg_mismatch",
+      "hit": false,
+      "detail": "启动 loader 底色与 kBg 不一致",
+      "known": false
+    }
+  ],
+  "known": [],
+  "fresh": [],
+  "passed": true
+}

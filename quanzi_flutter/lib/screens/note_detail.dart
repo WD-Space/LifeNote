@@ -27,6 +27,7 @@ class _NoteDetailState extends State<NoteDetail> {
   bool _cloud = false;
   bool _loading = true;
   bool _sending = false;
+  bool _hasCommentText = false;
   final _commentCtl = TextEditingController();
 
   bool get _isMine =>
@@ -41,7 +42,9 @@ class _NoteDetailState extends State<NoteDetail> {
   }
 
   void _onTextChanged() {
-    if (mounted) setState(() {});
+    // 只有发送按钮的亮灭状态真的变化时才重建，避免每敲一个字整页 rebuild。
+    final has = _commentCtl.text.trim().isNotEmpty;
+    if (mounted && has != _hasCommentText) setState(() => _hasCommentText = has);
   }
 
   @override
@@ -661,10 +664,13 @@ class _NoteDetailState extends State<NoteDetail> {
   Widget _cover(Note n) {
     if (_cloud && n.coverUrl != null && n.coverUrl!.isNotEmpty) {
       final gallery = _gallery(n);
+      final videoCover = Note.pathIsVideo(n.coverUrl!);
       return Padding(
         padding: const EdgeInsets.only(bottom: kSpace5),
         child: GestureDetector(
-          onTap: () => openImageLightbox(context, gallery, initialIndex: 0),
+          onTap: videoCover
+              ? () => _openVideo(n.coverUrl!)
+              : () => openImageLightbox(context, gallery, initialIndex: 0),
           // 封面打开时的"落位"微动效：淡入 + 轻微放大（360ms easeOutCubic），
           // 让进入详情更有呼吸感，不影响图片加载自身的淡入。
           child: _CoverReveal(
@@ -695,6 +701,37 @@ class _NoteDetailState extends State<NoteDetail> {
     return _emojiCover(n);
   }
 
+  /// 视频封面点击：gallery 明确排除了视频，不能打开空画廊；这里直接弹出播放器。
+  void _openVideo(String url) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 64),
+        child: Stack(
+          children: [
+            Center(
+              child: SizedBox(
+                width: double.infinity,
+                height: 460,
+                child: buildVideoView(url, fit: BoxFit.contain),
+              ),
+            ),
+            Positioned(
+              right: 8,
+              top: 8,
+              child: IconButton(
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _emojiCover(Note n, {bool withMargin = true}) => Container(
     height: 210,
     width: double.infinity,
@@ -715,7 +752,7 @@ class _NoteDetailState extends State<NoteDetail> {
 
   /// 底部固定操作栏：评论输入 + 发送 + 收藏/分享。
   Widget _actionBar(Note n) {
-    final hasText = _commentCtl.text.trim().isNotEmpty;
+    final hasText = _hasCommentText;
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,

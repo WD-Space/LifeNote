@@ -21,6 +21,7 @@ class _FeedHomeState extends State<FeedHome> {
   bool _loading = true;
   /// 关注/推荐可快速来回切；只有最后一次请求的结果允许写入。
   int _loadSeq = 0;
+  double _scrollOffset = 0;
 
   bool get _useCloud => CloudRepo.readable;
 
@@ -193,24 +194,37 @@ class _FeedHomeState extends State<FeedHome> {
   Widget _body() {
     if (_loading && _notes.isEmpty) return const QSkeletonFeed();
     if (_notes.isEmpty) return _emptyState();
-    return RefreshIndicator(
-      color: kBrand,
-      onRefresh: () async {
-        await _load();
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is ScrollUpdateNotification) {
+          final offset = n.metrics.pixels;
+          // 按 240px 粒度刷新可视区，避免每像素 setState 造成额外抖动。
+          if ((offset - _scrollOffset).abs() >= 240) {
+            setState(() => _scrollOffset = offset);
+          }
+        }
+        return false;
       },
-      child: SingleChildScrollView(
-        key: const PageStorageKey('feed_home_scroll'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: kSpace2, bottom: kSpace4),
-        child: Column(
-          children: [
-            Waterfall(
-              notes: _notes,
-              onOpen: (n) => appState.push('noteDetail', n.id),
-              onLike: _like,
-            ),
-            if (_notes.length >= 6) _endHint(),
-          ],
+      child: RefreshIndicator(
+        color: kBrand,
+        onRefresh: () async {
+          await _load();
+        },
+        child: SingleChildScrollView(
+          key: const PageStorageKey('feed_home_scroll'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(top: kSpace2, bottom: kSpace4),
+          child: Column(
+            children: [
+              Waterfall(
+                notes: _notes,
+                onOpen: (n) => appState.push('noteDetail', n.id),
+                onLike: _like,
+                scrollOffset: _scrollOffset,
+              ),
+              if (_notes.length >= 6) _endHint(),
+            ],
+          ),
         ),
       ),
     );

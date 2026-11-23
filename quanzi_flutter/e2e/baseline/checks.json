@@ -1,10 +1,6 @@
 {
   "version": 1,
-  "known_patterns": [
-    "comment_text_setstate",
-    "skeleton_repeat",
-    "loader_bg_mismatch"
-  ],
+  "known_patterns": [],
   "known_visual_issues": [
     "启动期顶部关注/推荐字形落位延迟： CanvasKit 首帧 shaping 已用 loader 延迟兜底，基线截图可能偶发，不作为阻塞"
   ],

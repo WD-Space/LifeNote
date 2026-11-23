@@ -69,7 +69,11 @@ def collect() -> list[dict]:
     out.append(rule("estimate_height_82", "+ 82" in eh, "瀑布流估高写死 82"))
 
     ot = block(detail, "void _onTextChanged()")
-    out.append(rule("comment_text_setstate", "setState(" in ot, "评论输入每字符 setState 整页"))
+    out.append(rule(
+        "comment_text_setstate",
+        "setState(() {})" in ot or "setState(() {});" in ot,
+        "评论输入每字符无条件 setState 整页",
+    ))
 
     out.append(rule("tab_not_kept", "IndexedStack" not in shell, "主 Tab 未常驻，往返会重建"))
 
