@@ -218,7 +218,10 @@
     })();
   </script>
   <script>
-    // CanvasKit 首帧渲染后（glass-pane shadowRoot 出现 canvas）自动淡出 loading
+    // CanvasKit 首帧渲染后（glass-pane shadowRoot 出现 canvas）自动淡出 loading。
+    // 关键：canvas 出现 ≠ 中文字形 shaping 完成。立刻淡出会闪一下「关注/推荐」豆腐块
+    // （实测字体资源 200、cmap 完整，但 SkParagraph 首帧还没拿到字形）。
+    // 所以 canvas 出现后再等两帧 + 400ms，让字体落位，再淡出启动页。
     (function () {
       var tries = 0;
       var timer = setInterval(function () {
@@ -227,8 +230,20 @@
         var canvas = gp && gp.shadowRoot && gp.shadowRoot.querySelector('canvas');
         if (canvas || tries > 900) {
           clearInterval(timer);
-          var el = document.getElementById('boot-loader');
-          if (el) { el.style.opacity = '0'; setTimeout(function () { el.remove(); }, 450); }
+          var settle = function () {
+            var el = document.getElementById('boot-loader');
+            if (el) { el.style.opacity = '0'; setTimeout(function () { el.remove(); }, 450); }
+          };
+          var twoFrames = function () { requestAnimationFrame(function () { requestAnimationFrame(settle); }); };
+          if (document.fonts && document.fonts.ready) {
+            // 浏览器字体就绪后最多再等 400ms 兜底（CanvasKit 自有字体加载不进 document.fonts）
+            Promise.race([
+              document.fonts.ready,
+              new Promise(function (r) { setTimeout(r, 400); })
+            ]).then(function () { setTimeout(twoFrames, 400); });
+          } else {
+            setTimeout(twoFrames, 400);
+          }
         }
       }, 60);
     })();

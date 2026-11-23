@@ -23,12 +23,22 @@ rm -f site_publish/canvaskit/wimp.wasm site_publish/canvaskit/wimp.js \
 # —— 带 gzip 的静态服务：平台默认的 http.server 不压缩，首屏平白多传 6MB 以上 ——
 cp tool/web_server.py site_publish/web_server.py
 
-# —— 注入构建号：index.html 里的 __QZ_BUILD__ 换成 main.dart.js 的内容哈希。
-# 前端靠它判断「发版了」并主动清掉旧 Service Worker，否则用户刷新也还是旧界面 ——
+# —— 注入构建号：index.html 里的 __QZ_BUILD__ 换成「代码 + 启动页 + 封面」的联合哈希。
+# 前端靠它判断「发版了」并主动清掉旧 Service Worker，否则用户刷新也还是旧界面。
+# 注意必须覆盖静态资源：只算 main.dart.js 时，改了 index.html 或换封面构建号不变，
+# 老用户命中 SW 缓存会拿不到修复（本次就踩到：字体落位修复 + LinkTrack 换封面都不触发更新）。
+# 哈希取注入前（__QZ_BUILD__ 还是占位符）的 index.html，避免自指循环。
 BUILD_ID=$(python3 - <<'PY'
 import hashlib, pathlib
-p = pathlib.Path('site_publish/main.dart.js')
-print(hashlib.sha1(p.read_bytes()).hexdigest()[:12])
+h = hashlib.sha1()
+for p in [pathlib.Path('site_publish/main.dart.js'),
+          pathlib.Path('site_publish/index.html')]:
+    h.update(p.read_bytes())
+for p in sorted(pathlib.Path('site_publish/covers').glob('*')):
+    if p.is_file():
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
+print(h.hexdigest()[:12])
 PY
 )
 python3 - "$BUILD_ID" <<'PY'

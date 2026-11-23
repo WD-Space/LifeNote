@@ -228,10 +228,12 @@ class NoteCard extends StatelessWidget {
                   ),
                 ),
               ),
-            // 应用介绍图：左上角保留「应用」角标
+            // 应用角标放右上角：封面品牌 logo/标题习惯在左上角
+            // （ShortVideoFetch 封面的 VidFetch 就被旧角标压成「atch」），
+            // 右上角通常是留白区，冲突概率最低。
             if (note.isApp)
               Positioned(
-                left: 8,
+                right: 8,
                 top: 8,
                 child: Container(
                   padding: const EdgeInsets.symmetric(

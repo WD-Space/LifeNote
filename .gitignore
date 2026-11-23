@@ -35,3 +35,5 @@ quanzi_flutter/.playwright-cli/
 .wbapp_*.genie
 # UI 审查/自动化临时截图
 quanzi_flutter/e2e/audit_*.png
+quanzi_flutter/e2e/final_*.png
+quanzi_flutter/e2e/timing_*.png
