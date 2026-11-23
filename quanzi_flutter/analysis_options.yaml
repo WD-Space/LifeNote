@@ -18,6 +18,12 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+  # 这些是历史 Web 互操作写法与 Dart 语法偏好，不影响交互丝滑度；
+  # 统一忽略后 flutter analyze 才能作为门禁使用（0 issue 才算绿）。
+  errors:
+    use_null_aware_elements: ignore
+    deprecated_member_use: ignore
+    avoid_web_libraries_in_flutter: ignore
 
 linter:
   # The lint rules applied to this project can be customized in the

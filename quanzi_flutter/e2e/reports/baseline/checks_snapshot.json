@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "known_patterns": [
+    "cover_inline_tween",
+    "intro_height_null",
+    "image_no_cache:theme",
+    "image_no_cache:lightbox",
+    "switch_tab_clear",
+    "estimate_height_82",
+    "comment_text_setstate",
+    "tab_not_kept",
+    "skeleton_repeat",
+    "loader_bg_mismatch"
+  ],
+  "known_visual_issues": [
+    "启动期顶部关注/推荐字形落位延迟： CanvasKit 首帧 shaping 已用 loader 延迟兜底，基线截图可能偶发，不作为阻塞"
+  ],
+  "thresholds": {
+    "cover_replay_diff": 0.01,
+    "cls_shift_px": 24,
+    "waterfall_bottom_delta_px": 8,
+    "search_card_gap_px": 12,
+    "lightbox_first_image_ms": 100,
+    "console_errors": 0,
+    "http_4xx_5xx": 0
+  },
+  "console_whitelist": [
+    "chrome-extension://invalid",
+    "localhost.weixin.qq.com",
+    "duplicate CSP frame-src",
+    "Total messages: 0",
+    "Returning 0 messages"
+  ],
+  "next_round": []
+}
