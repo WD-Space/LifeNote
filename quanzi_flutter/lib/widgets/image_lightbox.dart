@@ -34,6 +34,17 @@ class _ImageLightboxState extends State<_ImageLightbox> {
     super.initState();
     _page = widget.initialIndex.clamp(0, widget.urls.length - 1);
     _pageCtl = PageController(initialPage: _page);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _precacheNeighbours());
+  }
+
+  /// 预加载当前图与相邻图，滑动时不再第一次转圈。
+  void _precacheNeighbours() {
+    if (!mounted) return;
+    final indices = {_page - 1, _page, _page + 1};
+    for (final i in indices) {
+      if (i < 0 || i >= widget.urls.length) continue;
+      precacheImage(NetworkImage(widget.urls[i]), context);
+    }
   }
 
   @override
@@ -45,6 +56,10 @@ class _ImageLightboxState extends State<_ImageLightbox> {
   @override
   Widget build(BuildContext context) {
     final total = widget.urls.length;
+    final cacheW = (MediaQuery.sizeOf(context).width *
+            MediaQuery.devicePixelRatioOf(context))
+        .clamp(320.0, 2160.0)
+        .round();
     return Dialog(
       backgroundColor: Colors.black,
       insetPadding: EdgeInsets.zero,
@@ -56,14 +71,19 @@ class _ImageLightboxState extends State<_ImageLightbox> {
             PageView.builder(
               controller: _pageCtl,
               itemCount: total,
-              onPageChanged: (i) => setState(() => _page = i),
+              onPageChanged: (i) {
+                setState(() => _page = i);
+                _precacheNeighbours();
+              },
               itemBuilder: (ctx, i) => InteractiveViewer(
                 minScale: 0.8,
                 maxScale: 4,
                 child: Center(
-                  child: Image.network(
+                  child:                   Image.network(
                     widget.urls[i],
                     fit: BoxFit.contain,
+                    cacheWidth: cacheW,
+                    gaplessPlayback: true,
                     loadingBuilder: (c, child, progress) {
                       if (progress == null) return child;
                       return const Center(

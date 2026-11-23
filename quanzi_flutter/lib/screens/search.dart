@@ -234,15 +234,11 @@ class _SearchScreenState extends State<SearchScreen> {
         ],
         if (notes.isNotEmpty) ...[
           _sectionTitle('笔记', count: '${notes.length}'),
+          // 单列列表让卡片自行撑高，外层固定估高会在图片比例变化时留白。
           ...notes.map(
-            (n) => SizedBox(
-              // 单列列表：卡片宽度= 屏宽 - 列表左右内边距
-              height: NoteCard.estimateHeight(
-                  n, MediaQuery.sizeOf(context).width - kSpace4 * 2),
-              child: NoteCard(
-                n,
-                onOpen: () => appState.push('noteDetail', n.id),
-              ),
+            (n) => NoteCard(
+              n,
+              onOpen: () => appState.push('noteDetail', n.id),
             ),
           ),
         ],

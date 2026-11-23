@@ -1,9 +1,6 @@
 {
   "version": 1,
   "known_patterns": [
-    "image_no_cache:lightbox",
-    "switch_tab_clear",
-    "estimate_height_82",
     "comment_text_setstate",
     "skeleton_repeat",
     "loader_bg_mismatch"

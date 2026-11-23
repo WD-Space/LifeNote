@@ -19,10 +19,13 @@ class _FeedHomeState extends State<FeedHome> {
   int _tab = 1; // 0 关注 / 1 推荐
   List<Note> _notes = [];
   bool _loading = true;
+  /// 关注/推荐可快速来回切；只有最后一次请求的结果允许写入。
+  int _loadSeq = 0;
 
   bool get _useCloud => CloudRepo.readable;
 
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     if (!_loading && mounted) setState(() => _loading = true);
     if (_useCloud) {
       // 关注 tab：只看自己关注的人（未登录时由空状态引导登录）
@@ -31,6 +34,7 @@ class _FeedHomeState extends State<FeedHome> {
           ? <Note>[]
           : await CloudRepo.feed(
               followingOnly: _tab == 0, recommended: _tab == 1);
+      if (seq != _loadSeq || !mounted) return;
       // 云端不可达（Origin 未授权 / 网络故障）时读回来是空的 —— 此时继续走本地数据，
       // 别停在「还没有内容」的空状态
       if (notes.isNotEmpty || !CloudHealth.unreachable) {
@@ -43,6 +47,7 @@ class _FeedHomeState extends State<FeedHome> {
         return;
       }
     }
+    if (seq != _loadSeq || !mounted) return;
     final key = _tab == 0 ? 'follow' : 'discover';
     try {
       _notes = (jsonDecode(bridge.feed(key)) as List)
@@ -93,7 +98,7 @@ class _FeedHomeState extends State<FeedHome> {
     HapticFeedback.selectionClick();
     setState(() {
       _tab = i;
-      _notes = [];
+      // 保留旧列表，只切 loading；新数据回来后由 _load 原子替换。
       _loading = true;
     });
     _load();

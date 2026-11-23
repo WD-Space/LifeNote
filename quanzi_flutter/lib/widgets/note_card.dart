@@ -40,7 +40,7 @@ class NoteCard extends StatelessWidget {
     return [100.0, 130.0, 158.0][c % 3];
   }
 
-  /// 供瀑布流估高排版使用（头图 + 标题两行 + 作者行 + 内边距 + 外边距）。
+  /// 供瀑布流估高排版使用（头图 + 标题 + 可选审核态 + 作者行 + 内边距 + 外边距）。
   /// [cardW] 为卡片实际可用宽度；缺省按 375 屏双列（≈171）估算。
   static double estimateHeight(Note n, [double? cardW]) {
     final w = cardW ?? 171.5;
@@ -55,7 +55,28 @@ class NoteCard extends StatelessWidget {
       final c = n.id.codeUnitAt(n.id.length - 1);
       header = [100.0, 130.0, 158.0][c % 3];
     }
-    return header + 82 + cardGap * 2;
+
+    // 标题实际可能一行或两行，审核态还会多一行；旧版固定 82 会让两列越排越歪。
+    final titlePainter = TextPainter(
+      text: TextSpan(
+        text: n.title,
+        style: const TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: kFontCardTitle,
+          height: 1.34,
+          letterSpacing: -0.2,
+        ),
+      ),
+      maxLines: 2,
+      ellipsis: '…',
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: (w - kSpace3 * 2).clamp(40.0, double.infinity));
+    final lineCount = titlePainter.computeLineMetrics().length.clamp(1, 2);
+    titlePainter.dispose();
+    final titleH = lineCount * kFontCardTitle * 1.34;
+    final statusH = (n.isPending || n.isRejected) ? kSpace1 + 16.0 : 0.0;
+    final contentH = kSpace2 + titleH + statusH + kSpace2 + 20.0 + kSpace3;
+    return header + contentH + cardGap * 2;
   }
 
   @override
