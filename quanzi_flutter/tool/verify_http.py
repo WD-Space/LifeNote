@@ -56,6 +56,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8787)
     ap.add_argument("--base-url", default=None)
+    ap.add_argument("--json-out", default=None)
     args = ap.parse_args()
     base = args.base_url.rstrip("/") if args.base_url else f"http://127.0.0.1:{args.port}"
 
@@ -112,7 +113,10 @@ def main() -> int:
 
     failed = [c for c in checks if not c["ok"]]
     report = {"base": base, "checks": checks, "failed": failed, "build_id": site_build}
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    print(text)
+    if args.json_out:
+        pathlib.Path(args.json_out).write_text(text, encoding="utf-8")
     return 1 if failed else 0
 
 

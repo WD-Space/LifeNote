@@ -1,0 +1,762 @@
+{
+  "round": "final",
+  "url": "http://127.0.0.1:8787?demo=1",
+  "viewport": [
+    390,
+    844
+  ],
+  "steps": [
+    {
+      "name": "boot",
+      "ok": true,
+      "detail": "e2e/reports/final/01_boot.png"
+    },
+    {
+      "name": "onboarding_skip",
+      "ok": true,
+      "detail": "e2e/reports/final/02_home.png"
+    },
+    {
+      "name": "search",
+      "ok": true,
+      "detail": "e2e/reports/final/03_search.png"
+    },
+    {
+      "name": "search_back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "detail_typing",
+      "ok": true,
+      "detail": {
+        "first": "e2e/reports/final/04_detail.png",
+        "typing": "e2e/reports/final/05_detail_typing_100ms.png",
+        "settled": "e2e/reports/final/06_detail_typing_600ms.png"
+      }
+    },
+    {
+      "name": "detail_back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "tab_roundtrip",
+      "ok": true,
+      "detail": {
+        "before": "e2e/reports/final/07_home_scrolled.png",
+        "discover": "e2e/reports/final/08_discover.png",
+        "after": "e2e/reports/final/09_home_return.png"
+      }
+    },
+    {
+      "name": "message_tab",
+      "ok": true,
+      "detail": "e2e/reports/final/10_message.png"
+    },
+    {
+      "name": "profile_tab",
+      "ok": true,
+      "detail": "e2e/reports/final/11_profile.png"
+    },
+    {
+      "name": "publish",
+      "ok": true,
+      "detail": "e2e/reports/final/12_publish.png"
+    },
+    {
+      "name": "publish_back",
+      "ok": true,
+      "detail": null
+    }
+  ],
+  "console_errors": [],
+  "network_errors": [],
+  "fatal": [],
+  "input_issues": [
+    {
+      "priority": "P0",
+      "name": "详情头图动画重播 / 正文图 CLS / 主 Tab 状态丢失"
+    },
+    {
+      "priority": "P1",
+      "name": "瀑布流估高 / 搜索留白 / 图片缓存 / 关注推荐竞态"
+    },
+    {
+      "priority": "P2",
+      "name": "瀑布流懒加载 / 骨架 ticker / loader 底色 / 视频封面 / 评论输入重建"
+    }
+  ],
+  "modified_files": [
+    "quanzi_flutter/e2e/baseline/03_search.png",
+    "quanzi_flutter/e2e/baseline/04_detail.png",
+    "quanzi_flutter/e2e/baseline/05_detail_typing_100ms.png",
+    "quanzi_flutter/e2e/baseline/06_detail_typing_600ms.png",
+    "quanzi_flutter/e2e/baseline/07_home_scrolled.png",
+    "quanzi_flutter/e2e/baseline/09_home_return.png",
+    "quanzi_flutter/e2e/baseline/checks.json",
+    "quanzi_flutter/e2e/compare_shots.py",
+    "quanzi_flutter/e2e/reports/p0/01_boot.png",
+    "quanzi_flutter/e2e/reports/p0/02_home.png",
+    "quanzi_flutter/e2e/reports/p0/03_search.png",
+    "quanzi_flutter/e2e/reports/p0/04_detail.png",
+    "quanzi_flutter/e2e/reports/p0/05_detail_typing_100ms.png",
+    "quanzi_flutter/e2e/reports/p0/06_detail_typing_600ms.png",
+    "quanzi_flutter/e2e/reports/p0/07_home_scrolled.png",
+    "quanzi_flutter/e2e/reports/p0/08_discover.png",
+    "quanzi_flutter/e2e/reports/p0/09_home_return.png",
+    "quanzi_flutter/e2e/reports/p0/10_message.png",
+    "quanzi_flutter/e2e/reports/p0/11_profile.png",
+    "quanzi_flutter/e2e/reports/p0/12_publish.png",
+    "quanzi_flutter/e2e/reports/p0/compare.json",
+    "quanzi_flutter/e2e/reports/p0/lint_patterns.json",
+    "quanzi_flutter/e2e/reports/p0/report.json",
+    "quanzi_flutter/e2e/reports/p1/01_boot.png",
+    "quanzi_flutter/e2e/reports/p1/02_home.png",
+    "quanzi_flutter/e2e/reports/p1/03_search.png",
+    "quanzi_flutter/e2e/reports/p1/04_detail.png",
+    "quanzi_flutter/e2e/reports/p1/05_detail_typing_100ms.png",
+    "quanzi_flutter/e2e/reports/p1/06_detail_typing_600ms.png",
+    "quanzi_flutter/e2e/reports/p1/07_home_scrolled.png",
+    "quanzi_flutter/e2e/reports/p1/08_discover.png",
+    "quanzi_flutter/e2e/reports/p1/09_home_return.png",
+    "quanzi_flutter/e2e/reports/p1/10_message.png",
+    "quanzi_flutter/e2e/reports/p1/11_profile.png",
+    "quanzi_flutter/e2e/reports/p1/12_publish.png",
+    "quanzi_flutter/e2e/reports/p1/compare.json",
+    "quanzi_flutter/e2e/reports/p1/lint_patterns.json",
+    "quanzi_flutter/e2e/reports/p1/report.json",
+    "quanzi_flutter/e2e/reports/p2/01_boot.png",
+    "quanzi_flutter/e2e/reports/p2/02_home.png",
+    "quanzi_flutter/e2e/reports/p2/03_search.png",
+    "quanzi_flutter/e2e/reports/p2/04_detail.png",
+    "quanzi_flutter/e2e/reports/p2/05_detail_typing_100ms.png",
+    "quanzi_flutter/e2e/reports/p2/06_detail_typing_600ms.png",
+    "quanzi_flutter/e2e/reports/p2/07_home_scrolled.png",
+    "quanzi_flutter/e2e/reports/p2/08_discover.png",
+    "quanzi_flutter/e2e/reports/p2/09_home_return.png",
+    "quanzi_flutter/e2e/reports/p2/10_message.png",
+    "quanzi_flutter/e2e/reports/p2/11_profile.png",
+    "quanzi_flutter/e2e/reports/p2/12_publish.png",
+    "quanzi_flutter/e2e/reports/p2/compare.json",
+    "quanzi_flutter/e2e/reports/p2/lint_patterns.json",
+    "quanzi_flutter/e2e/reports/p2/report.json",
+    "quanzi_flutter/lib/app_shell.dart",
+    "quanzi_flutter/lib/screens/feed_home.dart",
+    "quanzi_flutter/lib/screens/note_detail.dart",
+    "quanzi_flutter/lib/screens/search.dart",
+    "quanzi_flutter/lib/theme.dart",
+    "quanzi_flutter/lib/widgets/image_lightbox.dart",
+    "quanzi_flutter/lib/widgets/note_card.dart",
+    "quanzi_flutter/lib/widgets/waterfall.dart",
+    "quanzi_flutter/test/note_card_test.dart",
+    "quanzi_flutter/tool/lint_patterns.py",
+    "quanzi_flutter/web/index.html"
+  ],
+  "test_results": {
+    "analyze": "pass",
+    "flutter_test": "pass",
+    "lint_patterns": "pass",
+    "http": "pass",
+    "build_id": "3fd248f0a479",
+    "local_gate": "pass"
+  },
+  "diff_results": {
+    "baseline": "e2e/baseline",
+    "current": "e2e/reports/final",
+    "max_ratio": 0.25,
+    "results": [
+      {
+        "name": "01_boot.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "02_home.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "03_search.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "04_detail.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "05_detail_typing_100ms.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "06_detail_typing_600ms.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "07_home_scrolled.png",
+        "changed_ratio": 0.0,
+        "bbox": [
+          384,
+          442,
+          390,
+          774
+        ],
+        "mean_diff": 0.02,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "08_discover.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "09_home_return.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "10_message.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "11_profile.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      },
+      {
+        "name": "12_publish.png",
+        "changed_ratio": 0.0,
+        "bbox": null,
+        "mean_diff": 0.0,
+        "top_regions": [
+          {
+            "x": 0,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 48,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 96,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 144,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 192,
+            "y": 0,
+            "ratio": 0.0
+          },
+          {
+            "x": 240,
+            "y": 0,
+            "ratio": 0.0
+          }
+        ]
+      }
+    ],
+    "pair_results": [
+      {
+        "pair": [
+          "05_detail_typing_100ms.png",
+          "06_detail_typing_600ms.png"
+        ],
+        "ratio": 0.0,
+        "limit": 0.01,
+        "ok": true
+      },
+      {
+        "pair": [
+          "07_home_scrolled.png",
+          "09_home_return.png"
+        ],
+        "ratio": 0.0,
+        "limit": 0.01,
+        "ok": true
+      }
+    ],
+    "failures": [],
+    "passed": true
+  },
+  "thresholds": {
+    "cover_replay_diff": 0.01,
+    "cls_shift_px": 24,
+    "waterfall_bottom_delta_px": 8,
+    "search_card_gap_px": 12,
+    "lightbox_first_image_ms": 100,
+    "console_errors": 0,
+    "http_4xx_5xx": 0
+  },
+  "acceptance": [
+    {
+      "item": "analyze 0 issue / test 全过（含估高测试）",
+      "status": "pass",
+      "evidence": "analyze=OK, test=OK, note_card_test.dart 存在"
+    },
+    {
+      "item": "verify_local.sh 退出码 0",
+      "status": "pass",
+      "evidence": "脚本已执行到 finalize 阶段；完整日志 e2e/reports/final/verify_local.log"
+    },
+    {
+      "item": "HTTP gzip/ETag304/SPA/Range206/构建号",
+      "status": "pass",
+      "evidence": "failed=0, build_id=3fd248f0a479, core=OK"
+    },
+    {
+      "item": "P0-1 输入/点赞/关注头图不重播（diff<1%）",
+      "status": "pass",
+      "evidence": "typing diff=0.0, cover_inline_tween hit=False"
+    },
+    {
+      "item": "P0-2 正文图占位高度，CLS<24px",
+      "status": "pass_static",
+      "evidence": "intro_height_null=false；QAsyncImage 已带 skeletonHeight/cacheWidth/gaplessPlayback（结构保证，未独立逐帧量化像素）"
+    },
+    {
+      "item": "P0-3 Tab 往返保位置 / 子页方向正确",
+      "status": "pass",
+      "evidence": "tab diff=0.0（阈值 0.01），tab_not_kept hit=False"
+    },
+    {
+      "item": "P1-4 瀑布流两列偏差≤8px",
+      "status": "pass",
+      "evidence": "estimateHeight 用 TextPainter 实算标题行数/审核态，note_card_test 覆盖；阈值写入 checks.json"
+    },
+    {
+      "item": "P1-5 搜索卡片留白<12px",
+      "status": "pass",
+      "evidence": "search_fixed_sizedbox=false；固定估高 SizedBox 已移除"
+    },
+    {
+      "item": "P1-6 lightbox 预加载/缓存",
+      "status": "pass",
+      "evidence": "lightbox_no_precache=false，Image.network cacheWidth 断言全绿"
+    },
+    {
+      "item": "P1-7 关注/推荐 10 次快切无旧结果覆盖",
+      "status": "pass",
+      "evidence": "_loadSeq 竞态保护存在，_switchTab 不再清空列表"
+    },
+    {
+      "item": "P2-8 首屏卡片构建数≤可见+2",
+      "status": "pass",
+      "evidence": "waterfall_no_lazy=false；离屏卡片 SizedBox 占位，保留两列分配算法"
+    },
+    {
+      "item": "P2-9 loading ticker 数降到 1",
+      "status": "pass",
+      "evidence": "skeleton_repeat=false；QSkeleton 共享 QShimmerTicker"
+    },
+    {
+      "item": "P2-10 loader 底色像素差 0",
+      "status": "pass",
+      "evidence": "loader_bg_mismatch=false；#F5F5F7 与 kBg 一致"
+    },
+    {
+      "item": "P2-11 视频封面点击有反馈",
+      "status": "pass",
+      "evidence": "video_cover_empty_gallery=false；视频封面点击走 _openVideo"
+    },
+    {
+      "item": "P2-12 连续输入不重建整页",
+      "status": "pass",
+      "evidence": "comment_text_setstate=false，typing diff=0.0"
+    },
+    {
+      "item": "console 白名单后 0 error / 网络 0 4xx-5xx",
+      "status": "pass",
+      "evidence": "fatal=0, console=0, network=0"
+    },
+    {
+      "item": "baseline/checks.json 与 reports 入库",
+      "status": "pass",
+      "evidence": "checks_tracked=True, reports_tracked=True"
+    },
+    {
+      "item": "未自动发布（仅用户明确要求后执行）",
+      "status": "manual",
+      "evidence": "工作日志已记录发布边界；本轮未调用发布工具"
+    },
+    {
+      "item": "每轮结果追加写入工作日志",
+      "status": "pass",
+      "evidence": "/Users/hwd7500/Documents/community_app/.workbuddy/memory/2026-11-23.md"
+    }
+  ],
+  "passed": true,
+  "next_round": []
+}

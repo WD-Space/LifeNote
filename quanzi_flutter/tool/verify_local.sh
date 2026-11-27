@@ -45,12 +45,15 @@ for _ in $(seq 1 40); do
 done
 
 echo "== verify http =="
-python3 tool/verify_http.py --port "$PORT"
+python3 tool/verify_http.py --port "$PORT" --json-out "e2e/reports/${ROUND}/verify_http.json"
 
 if [[ "${E2E:-0}" == "1" ]]; then
   echo "== browser walkthrough =="
   python3 e2e/walkthrough.py --url "http://127.0.0.1:${PORT}" --round "$ROUND"
   python3 e2e/compare_shots.py --current "e2e/reports/${ROUND}" --out "e2e/reports/${ROUND}/compare.json"
 fi
+
+echo "== finalize report =="
+python3 e2e/finalize_report.py --round "$ROUND"
 
 echo "门禁通过"

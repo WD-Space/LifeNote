@@ -1,0 +1,97 @@
+{
+  "all": [
+    {
+      "rule": "cover_inline_tween",
+      "hit": false,
+      "detail": "详情页头图内联 Tween，rebuild 会重播动画",
+      "known": false
+    },
+    {
+      "rule": "intro_height_null",
+      "hit": false,
+      "detail": "正文图无占位高度，加载后 CLS",
+      "known": false
+    },
+    {
+      "rule": "switch_tab_clear",
+      "hit": false,
+      "detail": "切换关注/推荐时立即清空列表",
+      "known": false
+    },
+    {
+      "rule": "estimate_height_82",
+      "hit": false,
+      "detail": "瀑布流估高写死 82",
+      "known": false
+    },
+    {
+      "rule": "comment_text_setstate",
+      "hit": false,
+      "detail": "评论输入每字符无条件 setState 整页",
+      "known": false
+    },
+    {
+      "rule": "tab_not_kept",
+      "hit": false,
+      "detail": "主 Tab 未常驻，往返会重建",
+      "known": false
+    },
+    {
+      "rule": "skeleton_repeat",
+      "hit": false,
+      "detail": "每个骨架独立 repeat ticker",
+      "known": false
+    },
+    {
+      "rule": "loader_bg_mismatch",
+      "hit": false,
+      "detail": "启动 loader 底色与 kBg 不一致",
+      "known": false
+    },
+    {
+      "rule": "search_fixed_sizedbox",
+      "hit": false,
+      "detail": "搜索结果外层固定估高 SizedBox，卡片底部留白",
+      "known": false
+    },
+    {
+      "rule": "lightbox_no_precache",
+      "hit": false,
+      "detail": "lightbox 未预加载相邻图",
+      "known": false
+    },
+    {
+      "rule": "feed_no_load_guard",
+      "hit": false,
+      "detail": "关注/推荐快切无竞态保护",
+      "known": false
+    },
+    {
+      "rule": "waterfall_no_lazy",
+      "hit": false,
+      "detail": "瀑布流未做离屏占位",
+      "known": false
+    },
+    {
+      "rule": "video_cover_empty_gallery",
+      "hit": false,
+      "detail": "视频封面仍挂空 gallery，点击无响应",
+      "known": false
+    },
+    {
+      "rule": "app_view_bottom_address",
+      "hit": false,
+      "detail": "应用内页用底部 SnackBar 展示地址，遮挡内嵌页面",
+      "known": false
+    },
+    {
+      "rule": "app_view_iframe_unbounded",
+      "hit": false,
+      "detail": "iframe 未显式撑满剩余高度，内嵌页面展示不全",
+      "known": false
+    }
+  ],
+  "known": [],
+  "fresh": [],
+  "passed": true
+}

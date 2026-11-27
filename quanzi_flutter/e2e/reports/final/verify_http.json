@@ -1,0 +1,137 @@
+{
+  "base": "http://127.0.0.1:8787",
+  "checks": [
+    {
+      "name": "index_status",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "index_gzip",
+      "ok": true,
+      "detail": "gzip"
+    },
+    {
+      "name": "index_no_cache",
+      "ok": true,
+      "detail": "no-cache, must-revalidate"
+    },
+    {
+      "name": "build_id_present",
+      "ok": true,
+      "detail": "3fd248f0a479"
+    },
+    {
+      "name": "build_id_matches",
+      "ok": true,
+      "detail": "site=3fd248f0a479 expected=3fd248f0a479"
+    },
+    {
+      "name": "js_status",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "js_gzip",
+      "ok": true,
+      "detail": "gzip"
+    },
+    {
+      "name": "js_etag",
+      "ok": true,
+      "detail": "\"2ded8f-6b08f4c9\""
+    },
+    {
+      "name": "js_304",
+      "ok": true,
+      "detail": "status=304"
+    },
+    {
+      "name": "spa_fallback",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "asset:covers/ai-sha-e62f3a2a.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:covers/linktrack-7c1e92ad.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:covers/shortvideofetch-4699dbbd.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:covers/weekend-decider-27828b3e.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/aisha-01-home.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/aisha-02-game.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/aisha-04-result.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/aisha-07-plaza.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/weekend-01-home.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/weekend-05-published.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/weekend-06-vote.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/weekend-07-board.jpg",
+      "ok": true,
+      "detail": "status=200 type=image/jpeg"
+    },
+    {
+      "name": "asset:media/weekend-tour.mp4",
+      "ok": true,
+      "detail": "status=200 type=video/mp4"
+    },
+    {
+      "name": "video_range",
+      "ok": true,
+      "detail": "status=206 range=bytes 0-1023/277708"
+    },
+    {
+      "name": "video_accept_ranges",
+      "ok": true,
+      "detail": "bytes"
+    },
+    {
+      "name": "video_chunk",
+      "ok": true,
+      "detail": "bytes=1024"
+    }
+  ],
+  "failed": [],
+  "build_id": "3fd248f0a479"
+}

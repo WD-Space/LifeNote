@@ -36,6 +36,9 @@ def collect() -> list[dict]:
     feed = read("lib/screens/feed_home.dart")
     card = read("lib/widgets/note_card.dart")
     shell = read("lib/app_shell.dart")
+    app_view = read("lib/screens/app_view.dart")
+    search = read("lib/screens/search.dart")
+    waterfall = read("lib/widgets/waterfall.dart")
     index_html = read("web/index.html")
 
     out: list[dict] = []
@@ -81,6 +84,31 @@ def collect() -> list[dict]:
     out.append(rule("skeleton_repeat", "..repeat()" in sk, "每个骨架独立 repeat ticker"))
 
     out.append(rule("loader_bg_mismatch", "background:#F7F7F9" in index_html, "启动 loader 底色与 kBg 不一致"))
+
+    # P1 / P2 的固化断言：确保后续改动不把这些修复退回去。
+    out.append(rule(
+        "search_fixed_sizedbox",
+        bool(re.search(r"SizedBox\([\s\S]{0,200}?height:\s*NoteCard\.estimateHeight", search)),
+        "搜索结果外层固定估高 SizedBox，卡片底部留白",
+    ))
+    out.append(rule("lightbox_no_precache", "precacheImage" not in lightbox, "lightbox 未预加载相邻图"))
+    out.append(rule("feed_no_load_guard", "_loadSeq" not in feed, "关注/推荐快切无竞态保护"))
+    out.append(rule("waterfall_no_lazy", "SizedBox(height: h)" not in waterfall, "瀑布流未做离屏占位"))
+    out.append(rule(
+        "video_cover_empty_gallery",
+        bool(re.search(r"onTap:\s*\(\)\s*=>\s*openImageLightbox\(context, gallery", detail)),
+        "视频封面仍挂空 gallery，点击无响应",
+    ))
+    out.append(rule(
+        "app_view_bottom_address",
+        "地址：" in app_view and "SnackBar" in app_view,
+        "应用内页用底部 SnackBar 展示地址，遮挡内嵌页面",
+    ))
+    out.append(rule(
+        "app_view_iframe_unbounded",
+        "SizedBox.expand(child: IframeBox" not in app_view,
+        "iframe 未显式撑满剩余高度，内嵌页面展示不全",
+    ))
 
     return out
 
