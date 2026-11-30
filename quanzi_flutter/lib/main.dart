@@ -27,7 +27,15 @@ class QuanziScrollBehavior extends ScrollBehavior {
 void main() {
   appState.init();
   // 临时走查入口：?demo=1 进入演示模式（走查后评估是否保留）
-  if (Uri.base.queryParameters['demo'] == '1') appState.demoLogin();
+  // skip=1 直接跳过兴趣引导，供 macOS/Web 壳预览与自动化走查使用。
+  if (Uri.base.queryParameters['demo'] == '1') {
+    appState.demoLogin();
+    if (Uri.base.queryParameters['skip'] == '1') {
+      appState.finishOnboarding(const []);
+    }
+    final tab = Uri.base.queryParameters['tab'];
+    if (tab != null && AppState.tabs.contains(tab)) appState.goTab(tab);
+  }
   // 站点域名白名单：与首屏并行加载，拉到配置后才判定放行与否
   SiteGuard.instance.load();
   appState.restoreCloudSession(); // 恢复云端会话 / 处理 OAuth 回调（异步，完成后自动刷新 UI）

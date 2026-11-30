@@ -319,6 +319,7 @@ class AppState extends ChangeNotifier {
   void demoLogin() {
     bridge.login();
     demoMode = true;
+    unread = 0; // 演示态不算真实登录，不展示假未读角标
     step = 'onboarding';
     notifyListeners();
   }
@@ -746,7 +747,7 @@ class AppState extends ChangeNotifier {
     interests = List<String>.from(m['interests'] ?? []);
     joinedEvents = List<String>.from(m['joinedEvents'] ?? []);
     publishedEvents = List<String>.from(m['publishedEvents'] ?? []);
-    unread = m['unread'] ?? 0;
+    unread = demoMode ? 0 : (m['unread'] ?? 0);
     if (inHome && _stack.isEmpty) _stack.add(PageState('feed'));
     notifyListeners();
   }

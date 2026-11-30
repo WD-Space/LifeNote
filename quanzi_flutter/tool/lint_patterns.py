@@ -36,7 +36,11 @@ def collect() -> list[dict]:
     feed = read("lib/screens/feed_home.dart")
     card = read("lib/widgets/note_card.dart")
     shell = read("lib/app_shell.dart")
+    cloud_web = read("lib/cloud_platform_web.dart")
     app_view = read("lib/screens/app_view.dart")
+    message = read("lib/screens/message.dart")
+    notify = read("lib/screens/notify.dart")
+    profile = read("lib/screens/profile.dart")
     search = read("lib/screens/search.dart")
     waterfall = read("lib/widgets/waterfall.dart")
     index_html = read("web/index.html")
@@ -108,6 +112,26 @@ def collect() -> list[dict]:
         "app_view_iframe_unbounded",
         "SizedBox.expand(child: IframeBox" not in app_view,
         "iframe 未显式撑满剩余高度，内嵌页面展示不全",
+    ))
+    out.append(rule(
+        "guest_message_leak",
+        "_needLogin" not in message,
+        "未登录/演示态仍展示假会话或假未读角标",
+    ))
+    out.append(rule(
+        "guest_notify_leak",
+        "needLogin" not in notify,
+        "未登录/演示态仍展示假通知",
+    ))
+    out.append(rule(
+        "guest_profile_leak",
+        "_needLogin" not in profile,
+        "未登录/演示态仍展示假获赞、假粉丝或个人笔记",
+    ))
+    out.append(rule(
+        "oauth_local_deadend",
+        "origin.startsWith('https://')" not in cloud_web,
+        "本地/自定义 scheme 仍会跳 OAuth，落到无返回的平台错误页",
     ))
 
     return out

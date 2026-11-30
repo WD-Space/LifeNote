@@ -20,6 +20,10 @@ class _MessageScreenState extends State<MessageScreen> {
   List<Conversation> _convs = [];
   bool _loading = false;
 
+  /// 演示态/游客态不算真正登录：不展示任何假会话，也不亮未读角标。
+  bool get _needLogin =>
+      !appState.loggedIn || appState.guest || appState.demoMode;
+
   @override
   void initState() {
     super.initState();
@@ -27,6 +31,19 @@ class _MessageScreenState extends State<MessageScreen> {
   }
 
   Future<void> _load() async {
+    if (_needLogin) {
+      _cloud = false;
+      _items = [];
+      _convs = [];
+      if (appState.unread != 0) {
+        appState.unread = 0;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          appState.notifyChanged();
+        });
+      }
+      if (mounted) setState(() {});
+      return;
+    }
     if (CloudRepo.available) {
       setState(() => _loading = true);
       _items = await CloudRepo.interactions();
@@ -79,7 +96,16 @@ class _MessageScreenState extends State<MessageScreen> {
           const SizedBox(width: kSpace1),
         ],
       ),
-      body: _loading
+      body: _needLogin
+          ? QStateView(
+              status: QViewStatus.noAuth,
+              icon: Icons.chat_bubble_outline_rounded,
+              title: '登录后查看消息',
+              desc: '登录圈子后，私信和互动会显示在这里',
+              actionText: '去登录',
+              onAction: () => appState.push('login'),
+            )
+          : _loading
           ? QStateView(
               status: QViewStatus.loading,
               skeleton: const QSkeletonList(),

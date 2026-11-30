@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../app_state.dart';
 import '../bridge/bridge.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -9,17 +10,30 @@ class NotifyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final needLogin =
+        !appState.loggedIn || appState.guest || appState.demoMode;
     List<NotificationItem> items = [];
-    try {
-      items = (jsonDecode(bridge.notifications()) as List)
-          .map((e) => NotificationItem.fromJson(e))
-          .toList();
-    } catch (_) {}
+    if (!needLogin) {
+      try {
+        items = (jsonDecode(bridge.notifications()) as List)
+            .map((e) => NotificationItem.fromJson(e))
+            .toList();
+      } catch (_) {}
+    }
 
     return Scaffold(
       backgroundColor: kBg,
       appBar: qAppBar(context, '通知', showBack: true),
-      body: items.isEmpty
+      body: needLogin
+          ? QStateView(
+              status: QViewStatus.noAuth,
+              icon: Icons.notifications_none_rounded,
+              title: '登录后查看通知',
+              desc: '有人点赞、评论或关注你时会出现在这里',
+              actionText: '去登录',
+              onAction: () => appState.push('login'),
+            )
+          : items.isEmpty
           ? const QStateView(
               status: QViewStatus.empty,
               icon: Icons.notifications_none_rounded,

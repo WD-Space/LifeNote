@@ -102,6 +102,17 @@ Future<Map<String, dynamic>> signOut() => _send(_wb.signOut());
 /// 发起 OAuth（wechat / workbuddy）。成功时返回 data.url，
 /// 由这里做当前页跳转（同一 tab，PKCE proof 保存在本 tab）。
 Future<Map<String, dynamic>> signInWithOAuth(String provider) async {
+  // OAuth 中转页只认发布后的 https 域名。本地预览 / 桌面壳用自定义 scheme，
+  // 跳过去会落到平台错误页且没有返回入口，所以这里提前拦截成页内错误。
+  final origin = _window.location.origin;
+  if (!origin.startsWith('https://')) {
+    return {
+      'data': null,
+      'error': {
+        'message': '当前环境不支持第三方登录，请通过发布地址访问，或使用验证码登录'
+      }
+    };
+  }
   final p = {
     'provider': provider,
     'redirectTo': _window.location.origin,

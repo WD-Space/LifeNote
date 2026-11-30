@@ -29,6 +29,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _followingCount = 0;
   int _followersCount = 0;
 
+  /// 游客/演示态不算真实登录：不展示假资料、假获赞和假粉丝。
+  bool get _needLogin =>
+      !appState.loggedIn || appState.guest || appState.demoMode;
+
   @override
   void initState() {
     super.initState();
@@ -44,6 +48,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _load() async {
+    if (_needLogin) {
+      _cloud = false;
+      _tabNotes = [[], [], []];
+      _desc = '登录后查看你的主页';
+      _likesReceived = 0;
+      _followingCount = 0;
+      _followersCount = 0;
+      if (mounted) setState(() {});
+      return;
+    }
     if (CloudRepo.available) {
       _cloud = true;
       final all = await CloudRepo.feed();
@@ -118,6 +132,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final needLogin = _needLogin;
     Profile p = _cloud
         ? Profile(
             likes: _likesReceived,
@@ -126,7 +141,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             notes: _tabNotes[0].length,
           )
         : const Profile(likes: 0, followers: 0, following: 0, notes: 0);
-    if (!_cloud) {
+    if (!_cloud && !needLogin) {
       try {
         p = Profile.fromJson(
           Map<String, dynamic>.from(jsonDecode(bridge.profile()) as Map),
@@ -135,8 +150,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     final notes = _tabNotes[_tab];
-    final myName =
-        (appState.cloudName != null && appState.cloudName!.isNotEmpty)
+    final myName = needLogin
+        ? '未登录'
+        : (appState.cloudName != null && appState.cloudName!.isNotEmpty)
         ? appState.cloudName!
         : userName('u_me');
     final myChar = myName.isEmpty ? '我' : myName.substring(0, 1);
@@ -172,7 +188,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
-          _header(myChar, myGrad, myName),
+          _header(myChar, myGrad, myName, needLogin),
           _statBar(p),
           const SizedBox(height: kSpace3),
           _tabBar(),
@@ -181,7 +197,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
             switchInCurve: Curves.easeOut,
             child: KeyedSubtree(
               key: ValueKey(_tab),
-              child: notes.isEmpty
+              child: needLogin
+                  ? QStateView(
+                      status: QViewStatus.noAuth,
+                      title: '登录后查看你的主页',
+                      desc: '发布内容、获赞与粉丝数据登录后才会显示',
+                      actionText: '去登录',
+                      onAction: () => appState.push('login'),
+                    )
+                  : notes.isEmpty
                   ? _empty()
                   : Padding(
                       padding: const EdgeInsets.only(
@@ -214,7 +238,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   // —— 资料头部：淡品牌光晕 + 描边头像，比纯白平铺更有层次 ——
-  Widget _header(String char, String grad, String name) {
+  Widget _header(String char, String grad, String name, bool needLogin) {
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
@@ -249,9 +273,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: kSpace4),
           QGhostButton(
-            '编辑资料',
-            icon: Icons.edit_outlined,
-            onTap: () => appState.push('editProfile'),
+            needLogin ? '去登录' : '编辑资料',
+            icon: needLogin ? Icons.login_outlined : Icons.edit_outlined,
+            onTap: () => appState.push(needLogin ? 'login' : 'editProfile'),
           ),
         ],
       ),
