@@ -2,6 +2,7 @@ import Cocoa
 import WebKit
 
 /// 本地资源 scheme：把 site_publish 当成站点根目录，避开 file:// 的资源限制。
+/// 仅用于离线演示（QZ_LOCAL=1）；默认桌面壳加载线上正式域名，云登录才可用。
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     private let root: URL
 
@@ -91,7 +92,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
 
+    /// 线上正式域名：唯一被云端 CORS 与 OAuth 中转放行的来源。
+    /// 桌面壳必须加载它，验证码 / 微信 / WorkBuddy 登录才可用。
+    private static let onlineURL =
+        "https://2117573896260444160.app.workbuddy.host/?sharecode=GWQTTDIO2P"
+    /// 离线演示入口：仅本地验证用，云登录会被云端拦截。
+    private static let localURL = "quanzi://local/index.html?demo=1&skip=1"
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMainMenu()
+
         let root = Bundle.main.resourceURL!
             .appendingPathComponent("site_publish", isDirectory: true)
 
@@ -118,8 +128,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        let url = URL(string: "quanzi://local/index.html?demo=1&skip=1")!
+        let useLocal = ProcessInfo.processInfo.environment["QZ_LOCAL"] == "1"
+        let url = URL(string: useLocal ? Self.localURL : Self.onlineURL)!
         webView.load(URLRequest(url: url))
+    }
+
+    /// Cmd+C / Cmd+V / Cmd+A 靠系统主菜单派发到第一响应者（WKWebView 内的输入框）。
+    /// 纯代码创建的窗口没有主菜单时，右键菜单能粘但快捷键失效。
+    private func buildMainMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "退出圈子",
+                        action: #selector(NSApplication.terminate(_:)),
+                        keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "编辑")
+        // target 为 nil，action 沿第一响应者链派发到 WKWebView 内的输入框。
+        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        NSApp.mainMenu = main
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

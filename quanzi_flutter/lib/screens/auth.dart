@@ -481,13 +481,21 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(width: 7),
           const Text('已阅读并同意 ',
               style: TextStyle(color: kSub, fontSize: 12.5)),
-          const Text('《用户协议》',
-              style: TextStyle(color: kBrand, fontSize: 12.5)),
+          _agreementLink('《用户协议》', 'terms'),
           const Text(' 和 ',
               style: TextStyle(color: kSub, fontSize: 12.5)),
-          const Text('《隐私政策》',
-              style: TextStyle(color: kBrand, fontSize: 12.5)),
+          _agreementLink('《隐私政策》', 'privacy'),
         ],
+      );
+
+  Widget _agreementLink(String label, String kind) => GestureDetector(
+        onTap: () => appState.push('legal', kind),
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(label,
+              style: const TextStyle(color: kBrand, fontSize: 12.5)),
+        ),
       );
 
   /// 底部出口：首屏已是游客态，这里给的是「不登录也能继续逛」的退路。

@@ -6,6 +6,13 @@ import 'package:quanzi_flutter/screens/notify.dart';
 import 'package:quanzi_flutter/screens/profile.dart';
 
 void main() {
+  test('guest init never shows demo unread badge', () {
+    // mock 数据里 c1.unread=2，游客 init 必须清零，不能带出假未读。
+    appState.init();
+    expect(appState.authed, isFalse);
+    expect(appState.unread, 0);
+  });
+
   testWidgets('guest message page hides demo conversations', (tester) async {
     appState.init();
     appState.browseAsGuest();

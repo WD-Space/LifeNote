@@ -747,7 +747,8 @@ class AppState extends ChangeNotifier {
     interests = List<String>.from(m['interests'] ?? []);
     joinedEvents = List<String>.from(m['joinedEvents'] ?? []);
     publishedEvents = List<String>.from(m['publishedEvents'] ?? []);
-    unread = demoMode ? 0 : (m['unread'] ?? 0);
+    // 游客/演示态一律不展示假未读；只有真实云端登录后才读实际会话计数。
+    unread = (authed && !guest && !demoMode) ? (m['unread'] ?? 0) : 0;
     if (inHome && _stack.isEmpty) _stack.add(PageState('feed'));
     notifyListeners();
   }

@@ -44,6 +44,10 @@ def collect() -> list[dict]:
     search = read("lib/screens/search.dart")
     waterfall = read("lib/widgets/waterfall.dart")
     index_html = read("web/index.html")
+    auth = read("lib/screens/auth.dart")
+    app_shell_src = read("lib/app_shell.dart")
+    mac_shell = read("tool/macos_wrapper/main.swift")
+    app_state_src = read("lib/app_state.dart")
 
     out: list[dict] = []
     out.append(rule(
@@ -132,6 +136,34 @@ def collect() -> list[dict]:
         "oauth_local_deadend",
         "origin.startsWith('https://')" not in cloud_web,
         "本地/自定义 scheme 仍会跳 OAuth，落到无返回的平台错误页",
+    ))
+    # 协议入口：《用户协议》《隐私政策》必须可点击并路由到协议页
+    out.append(rule(
+        "legal_links_not_clickable",
+        "const Text('《用户协议》'" in auth or "const Text('《隐私政策》'" in auth,
+        "协议文字仍是纯 Text，点击无响应",
+    ))
+    out.append(rule(
+        "legal_route_missing",
+        "case 'legal'" not in app_shell_src,
+        "协议页未注册路由，点击协议会落到首页",
+    ))
+    # 桌面壳：默认必须加载线上正式域名，否则验证码/OAuth 被 CORS 拦截
+    out.append(rule(
+        "mac_shell_local_by_default",
+        'let url = URL(string: Self.localURL)' in mac_shell
+        or 'URL(string: "quanzi://local/index.html' in mac_shell,
+        "macOS 壳默认加载自定义 scheme，云登录会被 CORS 拦截",
+    ))
+    out.append(rule(
+        "mac_shell_no_edit_menu",
+        '#selector(NSText.paste(_:))' not in mac_shell,
+        "macOS 壳缺主菜单粘贴项，Cmd+V 失效",
+    ))
+    out.append(rule(
+        "guest_unread_leak",
+        "unread = demoMode ? 0 : (m['unread'] ?? 0)" in app_state_src,
+        "游客 init 会读 mock 假未读数，消息角标显示虚假消息",
     ))
 
     return out

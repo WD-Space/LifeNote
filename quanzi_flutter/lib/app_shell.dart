@@ -19,6 +19,7 @@ import 'screens/edit_profile.dart';
 import 'screens/account_security.dart';
 import 'screens/admin.dart';
 import 'screens/app_view.dart';
+import 'screens/legal.dart';
 import 'screens/site_blocked.dart';
 import 'site_guard.dart';
 
@@ -93,6 +94,8 @@ Widget _buildPage(PageState p) {
       return const AccountSecurity();
     case 'appView':
       return AppView(p.args as dynamic);
+    case 'legal':
+      return LegalScreen(p.args is String ? p.args as String : 'terms');
     default:
       return const FeedHome();
   }
