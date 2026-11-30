@@ -371,6 +371,26 @@ class CloudRepo {
     }).toList();
   }
 
+  /// 改名后回填自己所有作品与评论的署名快照。
+  /// 昵称是账号级属性（小红书式）：一处改名，全站署名跟随。
+  /// notes/comments 都有 owner_id = auth.uid() 的本人 UPDATE 策略，可安全批量改。
+  static Future<void> renameOwnerName(String name) async {
+    final uid = appState.cloudUid;
+    if (uid == null || uid.isEmpty || name.isEmpty) return;
+    await Future.wait([
+      CloudData.dbUpdateWhere({
+        'table': 'notes',
+        'match': {'owner_id': uid},
+        'patch': {'owner_name': name},
+      }),
+      CloudData.dbUpdateWhere({
+        'table': 'comments',
+        'match': {'owner_id': uid},
+        'patch': {'owner_name': name},
+      }),
+    ]);
+  }
+
   static Future<bool> addComment(int noteId, String text) async {
     final r = await CloudData.dbInsert({
       'table': 'comments',

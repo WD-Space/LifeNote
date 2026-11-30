@@ -19,24 +19,36 @@ class Waterfall extends StatelessWidget {
     this.scrollOffset = 0,
   });
 
+  /// 每列目标宽度：手机约 2 列，桌面按可用宽度铺到最多 5 列。
+  static const double _targetColWidth = 216;
+  static const int _minCols = 2;
+  static const int _maxCols = 5;
+
   @override
   Widget build(BuildContext context) {
-    final cols = <List<Widget>>[[], []];
-    final heights = <double>[0, 0];
-    // 卡片实际可用宽度：屏宽 - 列表左右外边距 - 两列各占一半 - 卡片自身外边距。
-    // 头图高度按图片比例算，估高必须用同一个宽度，否则两列分配会偏移。
     final media = MediaQuery.sizeOf(context);
-    final cardW = (media.width - kSpace2 * 2) / 2 - NoteCard.cardGap * 2;
+    // 可用宽度扣掉列表左右外边距，再按目标列宽算列数。
+    final available = media.width - kSpace2 * 2;
+    final count = (available / _targetColWidth).floor().clamp(_minCols, _maxCols);
+    final cols = List<List<Widget>>.generate(count, (_) => <Widget>[]);
+    final heights = List<double>.filled(count, 0);
+    // 卡片实际可用宽度：均分一列后再扣卡片自身外边距。
+    // 头图高度按图片比例算，估高必须用同一个宽度，否则分列会偏移。
+    final cardW = available / count - NoteCard.cardGap * 2;
     final viewportH = media.height;
     final visibleFrom = scrollOffset - 600;
     final visibleTo = scrollOffset + viewportH + 900;
     for (final n in notes) {
-      final i = heights[0] <= heights[1] ? 0 : 1;
+      // 按最短列堆叠，还原小红书式参差瀑布流。
+      var i = 0;
+      for (var c = 1; c < count; c++) {
+        if (heights[c] < heights[i]) i = c;
+      }
       final h = NoteCard.estimateHeight(n, cardW);
       final top = heights[i];
       final bottom = top + h;
       if (bottom < visibleFrom || top > visibleTo) {
-        // 离屏卡片只占位，保留两列布局与滚动高度，不构建图片/动画。
+        // 离屏卡片只占位，保留布局与滚动高度，不构建图片/动画。
         cols[i].add(SizedBox(height: h));
       } else {
         cols[i].add(NoteCard(

@@ -6,7 +6,6 @@ import '../bridge/bridge.dart';
 import '../cloud_data.dart';
 import '../cloud_repo.dart';
 import '../models.dart';
-import '../review_service.dart';
 import '../theme.dart';
 import '../users.dart';
 import '../widgets/waterfall.dart';
@@ -25,7 +24,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _desc = '一个热爱生活的人';
   bool _cloud = false;
   int _likesReceived = 0;
-  bool _isAdmin = false;
   int _followingCount = 0;
   int _followersCount = 0;
 
@@ -37,14 +35,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _load();
-    _checkAdmin();
-  }
-
-  Future<void> _checkAdmin() async {
-    try {
-      final ok = await ReviewService.isCurrentUserAdmin();
-      if (ok && mounted) setState(() => _isAdmin = true);
-    } catch (_) {}
   }
 
   Future<void> _load() async {
@@ -218,19 +208,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
             ),
           ),
-          if (_isAdmin) ...[
-            const SizedBox(height: kSpace3),
-            QCard(
-              margin: const EdgeInsets.symmetric(horizontal: kSpace4),
-              padding: EdgeInsets.zero,
-              child: QListTile(
-                icon: Icons.admin_panel_settings_outlined,
-                title: '管理后台',
-                divider: false,
-                onTap: () => appState.push('admin'),
-              ),
-            ),
-          ],
           const SizedBox(height: kSpace8),
         ],
       ),

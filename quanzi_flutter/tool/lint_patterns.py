@@ -48,6 +48,8 @@ def collect() -> list[dict]:
     app_shell_src = read("lib/app_shell.dart")
     mac_shell = read("tool/macos_wrapper/main.swift")
     app_state_src = read("lib/app_state.dart")
+    device_frame = read("lib/device_frame.dart")
+    settings = read("lib/screens/settings.dart")
 
     out: list[dict] = []
     out.append(rule(
@@ -164,6 +166,31 @@ def collect() -> list[dict]:
         "guest_unread_leak",
         "unread = demoMode ? 0 : (m['unread'] ?? 0)" in app_state_src,
         "游客 init 会读 mock 假未读数，消息角标显示虚假消息",
+    ))
+    # 桌面宽屏：DeviceFrame 必须放行真实宽度，否则 AppShell 的宽屏判断永远 false
+    out.append(rule(
+        "desktop_phone_frame",
+        "SizedBox.expand(child: child)" not in device_frame
+        or "screenW >= desktopBreakpoint" not in device_frame,
+        "桌面宽屏仍套 430px 手机壳，大屏空间被浪费",
+    ))
+    # 桌面顶栏：AppShell 宽屏分支必须有顶栏，否则宽屏缺全局导航
+    out.append(rule(
+        "desktop_no_topbar",
+        "_desktopTopBar()" not in shell,
+        "桌面宽屏缺顶栏，信息架构不完整",
+    ))
+    # 瀑布流列数：必须按宽度动态算，不能写死 2 列
+    out.append(rule(
+        "waterfall_fixed_2col",
+        "final cols = <List<Widget>>[[], []];" in waterfall,
+        "瀑布流写死两列，宽屏无法利用空间",
+    ))
+    # 管理后台：入口必须在设置页，且不残留在「我」主页
+    out.append(rule(
+        "admin_entry_on_profile",
+        "onTap: () => appState.push('admin')" in profile,
+        "管理后台入口仍在「我」主页，应只留在设置页且管理员可见",
     ))
 
     return out

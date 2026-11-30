@@ -16,6 +16,8 @@ class _EditProfileState extends State<EditProfile> {
   final _bioCtl = TextEditingController();
   bool _loading = true;
   bool _saving = false;
+  /// 进入页面时的昵称，用于判断是否真的改名（没改名就不回填）。
+  String _oldName = '';
 
   @override
   void initState() {
@@ -51,6 +53,7 @@ class _EditProfileState extends State<EditProfile> {
         }
       } catch (_) {/* 读不到就用默认值 */}
     }
+    _oldName = _nameCtl.text;
     if (mounted) setState(() => _loading = false);
   }
 
@@ -92,6 +95,9 @@ class _EditProfileState extends State<EditProfile> {
       return;
     }
     appState.cloudName = name;
+    // 昵称是账号级属性：改名后回填自己已发布的作品与评论署名，
+    // 避免「自己叫新名、作品还是旧名」的分裂（对齐小红书逻辑）。
+    if (name != _oldName) await CloudRepo.renameOwnerName(name);
     appState.notifyChanged();
     appState.showToast('资料已更新');
     appState.pop();

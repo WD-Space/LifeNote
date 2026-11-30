@@ -126,15 +126,25 @@ class HomeShell extends StatelessWidget {
             ? _TabFade(tabId: current.id, child: _rootTabs(current.id))
             : _animatedPage(current);
         final wide = MediaQuery.of(context).size.width >= 900;
-        // 登录页是独立页面，宽屏下也不显示侧栏导航
-        final showSide = wide && current.id != 'login';
+        // 登录页是独立页面，宽屏下也不显示桌面框架
+        final showDesktop = wide && current.id != 'login';
 
         Widget content;
-        if (showSide) {
-          content = Row(
+        if (showDesktop) {
+          // 桌面宽屏：顶栏 + 左侧导航 + 内容区（对齐小红书网页版信息架构）。
+          // 内容区限宽居中，避免瀑布流在大屏被拉伸成 5~6 列巨卡。
+          content = Column(
             children: [
-              _sideNav(context),
-              Expanded(child: page),
+              _desktopTopBar(),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _sideNav(context),
+                    Expanded(child: Center(child: _constrained(page))),
+                  ],
+                ),
+              ),
             ],
           );
         } else {
@@ -293,10 +303,137 @@ class HomeShell extends StatelessWidget {
     );
   }
 
+  /// 桌面顶栏：品牌 Logo + 全站搜索 + 右侧发布/登录/头像。
+  Widget _desktopTopBar() {
+    final name = appState.cloudName ?? '';
+    final authed = appState.authed;
+    return Container(
+      height: 64,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: kLine)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: kSpace6),
+      child: Row(
+        children: [
+          // 品牌
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  gradient: kBrandGradient,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Icons.auto_awesome_rounded,
+                    color: Colors.white, size: 17),
+              ),
+              const SizedBox(width: kSpace2),
+              const Text('圈子',
+                  style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: kBrandDeep,
+                      letterSpacing: 0.5)),
+            ],
+          ),
+          const SizedBox(width: kSpace8),
+          // 全站搜索
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: QPressable(
+              onTap: () => appState.push('search'),
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: kSpace4),
+                decoration: BoxDecoration(
+                  color: kField,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.search, size: 18, color: kSub),
+                    SizedBox(width: kSpace2),
+                    Text('搜索笔记、用户、话题',
+                        style: TextStyle(fontSize: 13, color: kSub)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const Spacer(),
+          QPressable(
+            onTap: () => appState.push('publish'),
+            child: Container(
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: kSpace5),
+              decoration: BoxDecoration(
+                gradient: kBrandGradient,
+                borderRadius: BorderRadius.circular(19),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.add_rounded, color: Colors.white, size: 18),
+                  SizedBox(width: 6),
+                  Text('发布笔记',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: kSpace4),
+          if (authed)
+            QPressable(
+              onTap: () => appState.goTab('profile'),
+              child: CircleAvatar(
+                radius: 17,
+                backgroundColor: kBrandSoft,
+                child: Text(
+                  name.isEmpty ? '我' : name.substring(0, 1),
+                  style: const TextStyle(
+                      color: kBrandDeep, fontWeight: FontWeight.bold),
+                ),
+              ),
+            )
+          else
+            QPressable(
+              onTap: () => appState.openLogin('登录后可以点赞、评论、发布内容'),
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: kSpace5),
+                decoration: BoxDecoration(
+                  color: kBrand,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                alignment: Alignment.center,
+                child: const Text('登录',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 宽屏内容区限宽：让各页在 1100px 内布局，瀑布流据此算列数。
+  Widget _constrained(Widget child) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1160),
+      child: child,
+    );
+  }
+
   Widget _sideNav(BuildContext context) {
     return Container(
-      width: 220,
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+      width: 224,
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 14),
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(right: BorderSide(color: kLine)),
@@ -304,24 +441,39 @@ class HomeShell extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 12, bottom: 24),
-            child: Text('圈子',
-                style: TextStyle(
-                    fontSize: 22, fontWeight: FontWeight.bold, color: kBrand)),
-          ),
           ..._navColumn(),
           const Spacer(),
-          OutlinedButton.icon(
-            onPressed: () => appState.push('publish'),
-            icon: const Icon(Icons.edit, size: 16),
-            label: const Text('发布笔记'),
-            style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: kBrand),
-                foregroundColor: kBrand),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Text('找到同频的人，分享生活与小应用',
+                style: TextStyle(fontSize: 11, color: kSub, height: 1.6)),
           ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            children: [
+              _sideLink('关于', 'about'),
+              _sideLink('用户协议', 'terms'),
+              _sideLink('隐私政策', 'privacy'),
+            ],
+          ),
+          const SizedBox(height: 8),
         ],
       ),
+    );
+  }
+
+  Widget _sideLink(String label, String key) {
+    return QPressable(
+      onTap: () {
+        if (key == 'about') {
+          appState.push('settings');
+        } else {
+          appState.push('legal', key);
+        }
+      },
+      child: Text(label,
+          style: const TextStyle(fontSize: 11, color: kSub)),
     );
   }
 
@@ -420,6 +572,9 @@ class _NavItem extends StatelessWidget {
               Text(label,
                   style: TextStyle(
                       color: color,
+                      fontSize: 16,
+                      height: 1.2,
+                      decoration: TextDecoration.none,
                       fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
             ],
           ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_state.dart';
+import '../review_service.dart';
 import '../theme.dart';
 import '../widgets/q_dialog.dart';
 
@@ -11,6 +12,21 @@ class Settings extends StatefulWidget {
 
 class _SettingsState extends State<Settings> {
   bool _notify = true;
+  /// 管理后台是管理员专属入口：仅当前账号在 admin_uids 时显示（个性化）。
+  bool _isAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAdmin();
+  }
+
+  Future<void> _checkAdmin() async {
+    try {
+      final ok = await ReviewService.isCurrentUserAdmin();
+      if (ok && mounted) setState(() => _isAdmin = true);
+    } catch (_) {}
+  }
 
   void _about() {
     qAlert(
@@ -137,6 +153,22 @@ class _SettingsState extends State<Settings> {
               ],
             ),
           ),
+          // 管理员个性化入口：仅 admin_uids 中的账号可见，收进设置页，
+          // 保持「我」主页是干净的内容流（对齐小红书的信息架构）。
+          if (_isAdmin) ...[
+            const SizedBox(height: kSpace3),
+            QCard(
+              margin: const EdgeInsets.symmetric(horizontal: kSpace4),
+              padding: EdgeInsets.zero,
+              child: QListTile(
+                icon: Icons.admin_panel_settings_outlined,
+                title: '管理后台',
+                value: '内容审核与站点配置',
+                divider: false,
+                onTap: () => appState.push('admin'),
+              ),
+            ),
+          ],
           if (signedIn && account.isEmpty) ...[
             const SizedBox(height: kSpace3),
             const Padding(
