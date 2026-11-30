@@ -18,6 +18,7 @@ mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp tool/macos_wrapper/Info.plist "$STAGE/Contents/Info.plist"
 rm -rf "$STAGE/Contents/Resources/site_publish"
 cp -R site_publish "$STAGE/Contents/Resources/site_publish"
+cp tool/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
 
 echo "== 编译 WKWebView 壳 =="
 swiftc -O -target arm64-apple-macosx12.0 \

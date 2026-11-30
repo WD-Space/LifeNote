@@ -8,6 +8,8 @@
     <string>Quanzi</string>
     <key>CFBundleIdentifier</key>
     <string>com.quanzi.macos-wrapper</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleName</key>
     <string>圈子</string>
     <key>CFBundleDisplayName</key>
