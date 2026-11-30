@@ -202,6 +202,9 @@ class AppState extends ChangeNotifier {
       // 记下这次用的登录方式（同一账号可以有多种），再解析账号组
       await _recordIdentity();
       await _resolveAccount();
+      // 昵称以 user_profiles 为真源：OAuth 的 name 可能是英文账号名，
+      // 登录后同步覆盖，保证「个人中心 / 作品署名 / 评论」三处一致。
+      await _syncDisplayName();
       final finishedLink = await _maybeFinishLinking();
       if (finishedLink) {
         notifyListeners();
@@ -241,6 +244,8 @@ class AppState extends ChangeNotifier {
     // 记下这次用的登录方式，再解析账号组 + 绑定流程收尾（可能回到登录页）
     await _recordIdentity();
     await _resolveAccount();
+    // 与会话恢复路径一致：用资料页昵称覆盖 OAuth 账号名，避免署名分裂。
+    await _syncDisplayName();
     final finishedLink = await _maybeFinishLinking();
     if (finishedLink) {
       notifyListeners();
@@ -434,6 +439,25 @@ class AppState extends ChangeNotifier {
         if (nick.isNotEmpty) cloudName = nick;
       } catch (_) {}
     }
+  }
+
+  /// 把展示昵称同步为资料页真源（user_profiles.nickname）。
+  /// OAuth/OTP 返回的 name 常是英文账号名（如 huweidong），而作品署名、
+  /// 评论都取 appState.displayName；不在此处覆盖就会出现「作品中文、
+  /// 自己英文」的分裂。绑定登录时以主账号资料为准。
+  Future<void> _syncDisplayName() async {
+    final uid = displayUid;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final r = await CloudData.dbSelect({
+        'table': 'user_profiles',
+        'eq': {'uid': uid},
+        'single': true,
+      });
+      final d = r['data'];
+      final nick = d is Map ? (d['nickname'] ?? '').toString() : '';
+      if (nick.isNotEmpty) cloudName = nick;
+    } catch (_) {}
   }
 
   /// 设置页刷新绑定列表。
