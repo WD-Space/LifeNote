@@ -659,7 +659,8 @@ class _NoteDetailState extends State<NoteDetail> {
     );
   }
 
-  /// 正文媒体：图片按整宽展示，视频用原生播放器内嵌播放。
+  /// 正文媒体：统一放进固定尺寸的「预览窗」，不再整宽拉伸铺满屏幕。
+  /// 视频用原生播放器内嵌播放。
   /// 头图已展示的那张封面会跳过（[includeCover] 时不跳，用于应用详情：
   /// 头部只显示小图标，封面作为第一张介绍截图）。
   /// 图片点击进入全屏查看（自适应窗口、可缩放/滑动）。
@@ -675,57 +676,56 @@ class _NoteDetailState extends State<NoteDetail> {
     if (urls.isEmpty) return const SizedBox.shrink();
     final gallery = _gallery(n);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         const SizedBox(height: kSpace4),
         for (final u in urls)
           Padding(
             padding: const EdgeInsets.only(bottom: kSpace3),
-            child: Note.pathIsVideo(u)
-                ? ClipRRect(
-                    borderRadius: BorderRadius.circular(kRadiusMd),
-                    child: SizedBox(
-                      // 竖版视频给更高容器 + contain 完整显示，避免被裁成扁条
-                      height: 260,
-                      width: double.infinity,
+            child: _previewWindow(
+              child: Note.pathIsVideo(u)
+                  ? SizedBox.expand(
                       child: buildVideoView(u, fit: BoxFit.contain),
+                    )
+                  : GestureDetector(
+                      onTap: () => openImageLightbox(
+                        context,
+                        gallery,
+                        initialIndex: gallery.indexOf(u),
+                      ),
+                      child: QAsyncImage(
+                        u,
+                        width: double.infinity,
+                        height: double.infinity,
+                        fit: BoxFit.contain,
+                        cacheWidth: (560 * MediaQuery.devicePixelRatioOf(context))
+                            .clamp(320.0, 1440.0)
+                            .round(),
+                        fallback: const SizedBox.expand(),
+                      ),
                     ),
-                  )
-                : LayoutBuilder(
-                    builder: (ctx, constraints) {
-                      // 正文图没有固定高度：先按 4:3 给出占位，避免图片到达时 CLS。
-                      final placeholderH = constraints.maxWidth / 1.33;
-                      final dpr = MediaQuery.devicePixelRatioOf(ctx);
-                      final cacheW = (constraints.maxWidth * dpr)
-                          .clamp(320.0, 1440.0)
-                          .round();
-                      return GestureDetector(
-                        onTap: () => openImageLightbox(
-                          context,
-                          gallery,
-                          initialIndex: gallery.indexOf(u),
-                        ),
-                        child: QAsyncImage(
-                          u,
-                          width: double.infinity,
-                          height: null,
-                          fit: BoxFit.contain,
-                          skeletonHeight: placeholderH,
-                          cacheWidth: cacheW,
-                          borderRadius: BorderRadius.circular(kRadiusMd),
-                          fallback: Container(
-                            height: placeholderH,
-                            color: kField,
-                            alignment: Alignment.center,
-                            child: const Icon(Icons.broken_image_outlined,
-                                color: kSub, size: 26),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+            ),
           ),
       ],
+    );
+  }
+
+  /// 固定尺寸预览窗：宽度最多 560、高度固定 400，内容 contain 完整显示。
+  /// 图片/视频居中适配窗口，宽屏下不再铺满整列；窗口留浅灰底，
+  /// 竖版内容左右留白也看起来是刻意设计而非拉伸。
+  Widget _previewWindow({required Widget child}) {
+    return Center(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(kRadiusMd),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 560),
+          width: double.infinity,
+          height: 400,
+          color: kField,
+          alignment: Alignment.center,
+          child: child,
+        ),
+      ),
     );
   }
 
@@ -758,25 +758,31 @@ class _NoteDetailState extends State<NoteDetail> {
           // 封面打开时的"落位"微动效：淡入 + 轻微放大（360ms easeOutCubic），
           // 让进入详情更有呼吸感，不影响图片加载自身的淡入。
           child: _CoverReveal(
-            child: LayoutBuilder(
-              builder: (ctx, c) {
-                // 详情页头图按原始比例完整展示，不裁切（小红书式）。
-                // 仅对极端比例做兜底，避免过长/过扁破坏阅读节奏。
-                double h = 210;
-                if (n.coverWidth > 0 && n.coverHeight > 0) {
-                  h = c.maxWidth * n.coverHeight / n.coverWidth;
-                }
-                if (h > 1000) h = 1000;
-                if (h < 180) h = 180;
-                return QAsyncImage(
-                  n.coverUrl!,
-                  width: double.infinity,
-                  height: h,
-                  fit: BoxFit.cover,
-                  borderRadius: BorderRadius.circular(kRadiusMd),
-                  fallback: _emojiCover(n, withMargin: false),
-                );
-              },
+            // 宽屏下封面同样封顶 560 宽，居中展示，不铺满整列
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: LayoutBuilder(
+                  builder: (ctx, c) {
+                    // 详情页头图按原始比例完整展示，不裁切（小红书式）。
+                    // 仅对极端比例做兜底，避免过长/过扁破坏阅读节奏。
+                    double h = 210;
+                    if (n.coverWidth > 0 && n.coverHeight > 0) {
+                      h = c.maxWidth * n.coverHeight / n.coverWidth;
+                    }
+                    if (h > 630) h = 630;
+                    if (h < 180) h = 180;
+                    return QAsyncImage(
+                      n.coverUrl!,
+                      width: double.infinity,
+                      height: h,
+                      fit: BoxFit.cover,
+                      borderRadius: BorderRadius.circular(kRadiusMd),
+                      fallback: _emojiCover(n, withMargin: false),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ),
