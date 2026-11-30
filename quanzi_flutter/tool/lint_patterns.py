@@ -50,6 +50,10 @@ def collect() -> list[dict]:
     app_state_src = read("lib/app_state.dart")
     device_frame = read("lib/device_frame.dart")
     settings = read("lib/screens/settings.dart")
+    publish_src = read("lib/screens/publish.dart")
+    cloud_repo_src = read("lib/cloud_repo.dart")
+    bridge_web = read("lib/local/local_bridge_web.dart")
+    outbox_src = read("lib/local/outbox.dart")
 
     out: list[dict] = []
     out.append(rule(
@@ -191,6 +195,51 @@ def collect() -> list[dict]:
         "admin_entry_on_profile",
         "onTap: () => appState.push('admin')" in profile,
         "管理后台入口仍在「我」主页，应只留在设置页且管理员可见",
+    ))
+
+    # —— 单机优先（P0-P3）——
+    # macOS 壳必须实现 runOpenPanel：否则网页 <input type=file> 永久挂起，
+    # 发布页「添加图片」点击没反应。
+    out.append(rule(
+        "mac_shell_no_open_panel",
+        "runOpenPanelWith" not in mac_shell or "uiDelegate" not in mac_shell,
+        "macOS 壳缺 runOpenPanel/uiDelegate，网页选图永久挂起（添加图片没反应）",
+    ))
+    # 本地桥必须注册：单机能力（选文件/本地笔记/发件箱）全靠它
+    out.append(rule(
+        "mac_shell_no_bridge",
+        'quanziBridge' not in mac_shell,
+        "macOS 壳缺本地桥 quanziBridge，单机模式失效",
+    ))
+    # 媒体选择空结果不许静默
+    out.append(rule(
+        "pick_media_silent_null",
+        "没有选择文件，或当前环境不支持选图" not in publish_src,
+        "选图为空时静默返回，用户点了没反应",
+    ))
+    # AI 标题假文案不得回归
+    out.append(rule(
+        "fake_ai_title",
+        "藏在巷子里的宝藏小店" in publish_src,
+        "AI 标题仍是本地随机假文案，应走 llmChat",
+    ))
+    # 上传路径必须支持幂等键：断网补传去重
+    out.append(rule(
+        "upload_not_idempotent",
+        "idemKey" not in cloud_repo_src,
+        "uploadMedia 未用幂等键命名，发件箱重试会重复上传副本",
+    ))
+    # Web 桥实现不得 import dart:io（壳内跑的是 Web 构建）
+    out.append(rule(
+        "bridge_web_import_io",
+        "dart:io" in bridge_web,
+        "local_bridge_web 误引 dart:io，Web 构建会编译失败",
+    ))
+    # 发件箱必须有失败退避与防重复插入
+    out.append(rule(
+        "outbox_no_backoff",
+        "nextAttemptAt" not in outbox_src or "findPublished" not in outbox_src,
+        "发件箱缺退避或防重复插入，断网补传不可靠",
     ))
 
     return out

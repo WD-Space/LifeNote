@@ -9,6 +9,9 @@ class Waterfall extends StatelessWidget {
   final List<Note> notes;
   final void Function(Note) onOpen;
   final void Function(Note)? onLike;
+  final void Function(Note)? onLongPress;
+  /// 每条笔记的自定义角标文案（如本机笔记的「仅本机/待发布」）。
+  final String? Function(Note)? badgeFor;
   /// 当前列表滚动偏移；远离可视区的卡片只保留占位高度，降低首屏构建压力。
   final double scrollOffset;
   const Waterfall({
@@ -16,6 +19,8 @@ class Waterfall extends StatelessWidget {
     required this.notes,
     required this.onOpen,
     this.onLike,
+    this.onLongPress,
+    this.badgeFor,
     this.scrollOffset = 0,
   });
 
@@ -55,6 +60,9 @@ class Waterfall extends StatelessWidget {
           n,
           onOpen: () => onOpen(n),
           onLike: onLike == null ? null : () => onLike!(n),
+          onLongPress:
+              onLongPress == null ? null : () => onLongPress!(n),
+          badgeText: badgeFor?.call(n),
         ));
       }
       heights[i] = bottom;

@@ -1,10 +1,19 @@
 import Cocoa
 import WebKit
+import CryptoKit
+import Network
+import UniformTypeIdentifiers
 
 /// 本地资源 scheme：把 site_publish 当成站点根目录，避开 file:// 的资源限制。
 /// 仅用于离线演示（QZ_LOCAL=1）；默认桌面壳加载线上正式域名，云登录才可用。
+/// 另服务本地媒体：quanzi://media/<ref> → Application Support/Quanzi/media/<ref>。
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     private let root: URL
+    /// 单机媒体目录（Application Support/Quanzi/media），壳启动时创建。
+    static var mediaDir: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Quanzi/media", isDirectory: true)
+    }()
 
     init(root: URL) {
         self.root = root
@@ -14,6 +23,28 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let url = urlSchemeTask.request.url else {
             urlSchemeTask.didFailWithError(Self.error(400))
+            return
+        }
+
+        // 单机媒体：quanzi://media/<ref> 直读本地磁盘，图片/视频组件零改动。
+        if url.host == "media" {
+            let name = url.lastPathComponent
+            // 只允许纯文件名，防路径穿越。
+            guard !name.isEmpty, name == URL(fileURLWithPath: name).lastPathComponent,
+                  let data = try? Data(contentsOf: Self.mediaDir.appendingPathComponent(name)) else {
+                urlSchemeTask.didFailWithError(Self.error(404))
+                return
+            }
+            let response = HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                headerFields: [
+                    "Content-Type": Self.mimeType(for: (name as NSString).pathExtension),
+                    "Cache-Control": "no-store"
+                ]
+            )!
+            urlSchemeTask.didReceive(response)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
             return
         }
 
@@ -74,9 +105,11 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         case "gif": return "image/gif"
         case "svg": return "image/svg+xml"
         case "webp": return "image/webp"
+        case "heic": return "image/heic"
         case "mp4": return "video/mp4"
         case "webm": return "video/webm"
         case "mov": return "video/quicktime"
+        case "m4v": return "video/x-m4v"
         case "woff": return "font/woff"
         case "woff2": return "font/woff2"
         case "ttf": return "font/ttf"
@@ -88,9 +121,254 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+/// 单机模式本地桥：JS 侧 window.QuanziBridge.call(method, payloadJson)
+/// → 本类收到消息 → 执行 → __qzDeliver 回传 JSON。
+/// 提供：选文件（NSOpenPanel，拷贝进本地媒体目录）、笔记 JSON 原子读写、
+/// 媒体字节读取（发件箱补传云端用）、网络状态。
+final class BridgeMediator: NSObject, WKScriptMessageHandler {
+    static let notesFile = FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Quanzi/notes.json")
+    static let outboxFile = FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Quanzi/outbox.json")
+    static let mediaDir = LocalSchemeHandler.mediaDir
+
+    weak var webView: WKWebView?
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        guard webView != nil,
+              let body = message.body as? String,
+              let msg = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+              let id = msg["id"] as? String,
+              let method = msg["method"] as? String else { return }
+        let payload = (msg["payload"] as? String).flatMap {
+            try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+        } ?? [:]
+
+        switch method {
+        case "pickMediaLocal":
+            pickMediaLocal(id: id, payload: payload)
+        case "importMedia":
+            deliver(id: id, result: Self.importMediaData(payload))
+        case "readMediaBase64":
+            deliver(id: id, result: readMediaBase64(payload))
+        case "saveNotes":
+            deliver(id: id, result: saveNotes(payload))
+        case "readNotes":
+            deliver(id: id, result: readNotes())
+        case "saveOutbox":
+            deliver(id: id, result: saveJSON(Self.outboxFile, payload))
+        case "readOutbox":
+            deliver(id: id, result: readJSON(Self.outboxFile))
+        case "deleteMedia":
+            deliver(id: id, result: deleteMedia(payload))
+        case "netStatus":
+            deliver(id: id, result: ["online": AppDelegate.isOnline])
+        default:
+            deliverError(id: id, message: "未知桥方法: \(method)")
+        }
+    }
+
+    // MARK: - 选文件（不经 input.click，直接弹原生面板并落盘）
+
+    private func pickMediaLocal(id: String, payload: [String: Any]) {
+        let allowVideo = (payload["allowVideo"] as? Bool) ?? true
+        let maxCount = (payload["maxCount"] as? Int) ?? 9
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.message = "选择要导入圈子的图片 / 视频"
+        if allowVideo {
+            panel.allowedContentTypes = [.image, .movie]
+        } else {
+            panel.allowedContentTypes = [.image]
+        }
+
+        guard let window = webView?.window else {
+            deliverError(id: id, message: "窗口未就绪")
+            return
+        }
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard let self, resp == .OK else {
+                self?.deliver(id: id, result: ["items": []])
+                return
+            }
+            var items: [[String: Any]] = []
+            for url in panel.urls where items.count < maxCount {
+                if let item = Self.importMedia(url: url) {
+                    items.append(item)
+                }
+            }
+            self.deliver(id: id, result: ["items": items])
+        }
+    }
+
+    /// 拷贝文件进本地媒体目录：内容 hash 命名（天然去重），返回元信息。
+    static func importMedia(url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return importData(data, ext: url.pathExtension.lowercased(), name: url.lastPathComponent)
+    }
+
+    /// 字节直接落盘（如文字成图生成的 PNG）。
+    static func importMediaData(_ payload: [String: Any]) -> [String: Any] {
+        guard let b64 = payload["base64"] as? String,
+              let data = Data(base64Encoded: b64) else {
+            return ["error": "无效数据"]
+        }
+        let name = (payload["name"] as? String) ?? "media.bin"
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard let item = importData(data, ext: ext, name: name) else {
+            return ["error": "写入失败"]
+        }
+        return item
+    }
+
+    private static func importData(_ data: Data, ext: String, name: String) -> [String: Any]? {
+        let digest = Insecure.SHA1.hash(data: data)
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        let ref = "\(hex.prefix(12)).\(ext.isEmpty ? "bin" : ext)"
+        let dest = mediaDir.appendingPathComponent(ref)
+        if !FileManager.default.fileExists(atPath: dest.path) {
+            do {
+                try FileManager.default.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+                try data.write(to: dest, options: .atomic)
+            } catch {
+                return nil
+            }
+        }
+        var w = 0, h = 0
+        let videoExts = ["mp4", "mov", "m4v", "webm"]
+        let isVideo = videoExts.contains(ext)
+        if let img = NSImage(contentsOf: dest),
+           let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            w = cg.width
+            h = cg.height
+        }
+        return [
+            "ref": ref,
+            "name": name,
+            "contentType": isVideo ? "video/\(ext == "mov" ? "quicktime" : ext)"
+                                   : "image/\(ext == "jpg" ? "jpeg" : (ext.isEmpty ? "jpeg" : ext))",
+            "sizeBytes": data.count,
+            "isVideo": isVideo,
+            "w": w,
+            "h": h
+        ]
+    }
+
+    // MARK: - 媒体字节（发件箱补传云端用，支持分段）
+
+    private func readMediaBase64(_ payload: [String: Any]) -> [String: Any] {
+        let ref = (payload["ref"] as? String) ?? ""
+        guard isValidRef(ref) else { return ["error": "非法引用"] }
+        guard let data = try? Data(contentsOf: Self.mediaDir.appendingPathComponent(ref)) else {
+            return ["error": "媒体不存在"]
+        }
+        let offset = (payload["offset"] as? Int) ?? 0
+        let length = (payload["length"] as? Int) ?? 0
+        guard offset >= 0, offset <= data.count else { return ["error": "偏移越界"] }
+        let end = length <= 0 ? data.count : min(offset + length, data.count)
+        let slice = data.subdata(in: offset..<end)
+        return [
+            "data": slice.base64EncodedString(),
+            "total": data.count,
+            "eof": end >= data.count
+        ]
+    }
+
+    // MARK: - 笔记 JSON 读写（原子写）
+
+    private func saveNotes(_ payload: [String: Any]) -> [String: Any] {
+        saveJSON(Self.notesFile, payload)
+    }
+
+    private func readNotes() -> [String: Any] {
+        readJSON(Self.notesFile)
+    }
+
+    /// 通用 JSON 落盘（notes / outbox 共用）。
+    private func saveJSON(_ file: URL, _ payload: [String: Any]) -> [String: Any] {
+        guard let json = payload["json"] as? String else { return ["error": "缺 json"] }
+        do {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(json.utf8).write(to: file, options: .atomic)
+            return ["ok": true]
+        } catch {
+            return ["error": "写入失败: \(error.localizedDescription)"]
+        }
+    }
+
+    private func readJSON(_ file: URL) -> [String: Any] {
+        guard let data = try? Data(contentsOf: file),
+              let json = String(data: data, encoding: .utf8) else {
+            return ["json": ""]
+        }
+        return ["json": json]
+    }
+
+    // MARK: - 删除媒体
+
+    private func deleteMedia(_ payload: [String: Any]) -> [String: Any] {
+        let ref = (payload["ref"] as? String) ?? ""
+        guard isValidRef(ref) else { return ["error": "非法引用"] }
+        try? FileManager.default.removeItem(at: Self.mediaDir.appendingPathComponent(ref))
+        return ["ok": true]
+    }
+
+    /// ref 只允许 [0-9a-z_.]，防路径穿越。
+    private func isValidRef(_ ref: String) -> Bool {
+        !ref.isEmpty && ref.count <= 64 &&
+            ref.allSatisfy { ($0.isLowercase && $0.isLetter) || $0.isNumber || $0 == "." || $0 == "_" }
+    }
+
+    private func deliver(id: String, result: [String: Any]) {
+        guard let json = try? JSONSerialization.data(withJSONObject: result),
+              let text = String(data: json, encoding: .utf8) else {
+            deliverError(id: id, message: "结果序列化失败")
+            return
+        }
+        // JSON 是合法的 JS 对象字面量，直接内插进表达式。
+        webView?.evaluateJavaScript("window.__qzDeliver('\(id)', true, \(text))", completionHandler: nil)
+    }
+
+    private func deliverError(id: String, message: String) {
+        let escaped = message
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "'", with: "\\'")
+        webView?.evaluateJavaScript(
+            "window.__qzDeliver('\(id)', false, '\(escaped)')", completionHandler: nil)
+    }
+}
+
+/// 网页文件选择框（<input type=file>）依赖 WKUIDelegate 的 runOpenPanel。
+/// 不实现它时 input.click() 永久挂起——「添加图片没反应」的根因。
+final class ShellUIDelegate: NSObject, WKUIDelegate {
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.allowedContentTypes = [.image, .movie]
+        panel.begin { resp in
+            completionHandler(resp == .OK ? panel.urls : nil)
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
+    private var uiDelegate: ShellUIDelegate?
+    private let monitor = NWPathMonitor()
+    static var isOnline = true
+    private let mediator = BridgeMediator()
 
     /// 线上正式域名：唯一被云端 CORS 与 OAuth 中转放行的来源。
     /// 桌面壳必须加载它，验证码 / 微信 / WorkBuddy 登录才可用。
@@ -105,6 +383,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let root = Bundle.main.resourceURL!
             .appendingPathComponent("site_publish", isDirectory: true)
 
+        // 单机目录：Application Support/Quanzi/{notes.json, media/}
+        try? FileManager.default.createDirectory(
+            at: BridgeMediator.mediaDir, withIntermediateDirectories: true)
+
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(
             LocalSchemeHandler(root: root),
@@ -112,9 +394,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
 
+        // 本地桥 shim：定义 window.QuanziBridge（存在 = 原生壳，浏览器端无此对象）。
+        let shim = """
+        (function() {
+          if (window.QuanziBridge) return;
+          window.__qzSeq = 0;
+          window.__qzCb = {};
+          window.QuanziBridge = {
+            available: true,
+            call: function(method, payloadJson) {
+              return new Promise(function(resolve, reject) {
+                var id = 'r' + (++window.__qzSeq);
+                var timer = setTimeout(function() {
+                  if (window.__qzCb[id]) { delete window.__qzCb[id]; reject(new Error('bridge timeout')); }
+                }, 60000);
+                window.__qzCb[id] = { resolve: resolve, reject: reject, timer: timer };
+                window.webkit.messageHandlers.quanziBridge.postMessage(
+                  JSON.stringify({ id: id, method: method, payload: payloadJson }));
+              });
+            }
+          };
+          window.__qzDeliver = function(id, ok, result) {
+            var c = window.__qzCb[id]; if (!c) return;
+            clearTimeout(c.timer); delete window.__qzCb[id];
+            var s = (typeof result === 'string') ? result : JSON.stringify(result);
+            if (ok) c.resolve(s); else c.reject(new Error(s || 'bridge error'));
+          };
+          window.__qzNet = function(online) {
+            document.dispatchEvent(new CustomEvent('qz-net', { detail: online }));
+          };
+        })();
+        """
+        config.userContentController.addUserScript(
+            WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.add(mediator, name: "quanziBridge")
+
         webView = WKWebView(frame: .zero, configuration: config)
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
+        let shellUIDelegate = ShellUIDelegate()
+        webView.uiDelegate = shellUIDelegate
+        uiDelegate = shellUIDelegate
+        mediator.webView = webView
 
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1120, height: 860),
@@ -131,6 +452,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let useLocal = ProcessInfo.processInfo.environment["QZ_LOCAL"] == "1"
         let url = URL(string: useLocal ? Self.localURL : Self.onlineURL)!
         webView.load(URLRequest(url: url))
+
+        startNetworkMonitor()
+    }
+
+    /// 网络监听：状态变化推给页面（window.__qzNet），发件箱补传靠它触发。
+    private func startNetworkMonitor() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            let changed = online != AppDelegate.isOnline
+            AppDelegate.isOnline = online
+            guard changed, let self, let webView = self.webView else { return }
+            DispatchQueue.main.async {
+                webView.evaluateJavaScript("window.__qzNet(\(online ? "true" : "false"))",
+                                           completionHandler: nil)
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "quanzi.net"))
     }
 
     /// Cmd+C / Cmd+V / Cmd+A 靠系统主菜单派发到第一响应者（WKWebView 内的输入框）。

@@ -37,3 +37,7 @@ Future<MediaPick?> pickImage() => impl.pickMedia(allowVideo: false);
 
 /// 弹出系统选择框（图片 + 视频），用户取消返回 null。
 Future<MediaPick?> pickMediaWithVideo() => impl.pickMedia(allowVideo: true);
+
+/// 多选（图片 + 视频），返回列表（可能为空：用户取消或环境不支持）。
+Future<List<MediaPick>> pickMediaList({bool allowVideo = true, int max = 9}) =>
+    impl.pickMediaList(allowVideo: allowVideo, max: max);

@@ -4,3 +4,7 @@ library;
 import 'media_picker.dart';
 
 Future<MediaPick?> pickMedia({bool allowVideo = false}) async => null;
+
+Future<List<MediaPick>> pickMediaList(
+        {bool allowVideo = true, int max = 9}) async =>
+    const [];

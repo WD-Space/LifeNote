@@ -1,14 +1,19 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../bridge/bridge.dart';
 import '../cloud_repo.dart';
+import '../kv.dart';
+import '../local/local_bridge.dart' as lb;
+import '../local/local_note_store.dart';
+import '../local/outbox.dart';
 import '../media_picker.dart';
 import '../models.dart';
+import '../services/ai_writing_service.dart';
 import '../theme.dart';
+import '../widgets/ai_write_panel.dart';
 import '../widgets/q_dialog.dart';
+import '../widgets/text_card_canvas.dart';
 
 /// 发布页：标题/正文、媒体（图片 + 视频）、网站地址，以及发布成功弹层。
 /// 两种类型：生活（图文 + 视频混排）/ 网站（Agent 应用）。
@@ -45,6 +50,12 @@ class _PublishState extends State<Publish> {
 
   /// 新选择的本地媒体（Web 端经云存储上传）
   final List<MediaPick> _media = [];
+
+  /// 壳内本地导入的媒体（单机模式：文件已落本机磁盘）
+  final List<lb.LocalMediaRef> _localMedia = [];
+
+  /// 可见范围：discover 发布到广场 / local 仅本机（仅壳内可选）
+  String _scope = 'discover';
 
   /// 编辑模式下已存在的云端媒体
   final List<_RemoteMedia> _remote = [];
@@ -93,6 +104,15 @@ class _PublishState extends State<Publish> {
     } else if (widget.initialKind == 'app') {
       _kind = 'app';
     }
+    // 可见范围记忆上次选择（仅壳内有单机能力时展示与记忆）
+    if (lb.localBridgeAvailable) {
+      final last = kvGet('qz_publish_scope');
+      if (last == 'local') {
+        _scope = 'local';
+      } else if (last == 'discover') {
+        _scope = 'discover';
+      }
+    }
   }
 
   void _onDraftChanged() {
@@ -110,32 +130,145 @@ class _PublishState extends State<Publish> {
     super.dispose();
   }
 
-  void _aiTitle() {
-    const titles = [
-      '藏在巷子里的宝藏小店，本地人私藏清单',
-      '周末做了件超治愈的小事',
-      '自律30天，我把生活过成了想要的样子',
-    ];
-    _titleCtl.text = titles[Random().nextInt(titles.length)];
-    appState.showToast('AI 已为你生成标题');
+  /// AI 请求进行中（标题/帮写/美化共用一个忙态）。
+  bool _aiBusy = false;
+
+  /// AI 覆盖正文前的原文（撤销用），null = 无可撤销。
+  String? _undoBody;
+
+  bool get _aiAvailable => AiWritingService.available;
+
+  Future<void> _aiTitle() async {
+    if (!_aiAvailable) {
+      appState.showToast('AI 需要联网登录后使用');
+      return;
+    }
+    if (_aiBusy) return;
+    setState(() => _aiBusy = true);
+    try {
+      final t = await AiWritingService.suggestTitle(
+        title: _titleCtl.text.trim(),
+        content: _bodyCtl.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() => _titleCtl.text = t);
+      appState.showToast('AI 已为你生成标题');
+    } catch (e) {
+      if (mounted) {
+        appState.showToast(
+            e.toString().replaceFirst(RegExp(r'^\w+(?:Error|Exception):\s*'), ''));
+      }
+    } finally {
+      if (mounted) setState(() => _aiBusy = false);
+    }
   }
 
+  /// AI 帮写：面板选候选 → 替换/追加正文。
+  Future<void> _aiWrite() async {
+    if (!_aiAvailable) {
+      appState.showToast('AI 需要联网登录后使用');
+      return;
+    }
+    final result = await showModalBottomSheet<(String, bool)>(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusLg)),
+      ),
+      builder: (ctx) => AiWritePanel(
+        title: _titleCtl.text.trim(),
+        content: _bodyCtl.text.trim(),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final (text, append) = result;
+    setState(() {
+      if (append) {
+        final cur = _bodyCtl.text.trim();
+        _undoBody = cur;
+        _bodyCtl.text = cur.isEmpty ? text : '$cur\n$text';
+      } else {
+        _undoBody = _bodyCtl.text;
+        _bodyCtl.text = text;
+      }
+    });
+    appState.showToast(append ? '已追加 AI 文案' : '已使用 AI 文案');
+  }
+
+  /// AI 美化：润色现有正文，可撤销。
+  Future<void> _aiPolish() async {
+    final body = _bodyCtl.text.trim();
+    if (!_aiAvailable) {
+      appState.showToast('AI 需要联网登录后使用');
+      return;
+    }
+    if (body.isEmpty) {
+      appState.showToast('先写点正文，再让 AI 美化');
+      return;
+    }
+    if (_aiBusy) return;
+    setState(() => _aiBusy = true);
+    try {
+      final polished = await AiWritingService.polish(body);
+      if (!mounted) return;
+      setState(() {
+        _undoBody = _bodyCtl.text;
+        _bodyCtl.text = polished;
+      });
+      appState.showToast('AI 美化完成，可撤销');
+    } catch (e) {
+      if (mounted) {
+        appState.showToast(
+            e.toString().replaceFirst(RegExp(r'^\w+(?:Error|Exception):\s*'), ''));
+      }
+    } finally {
+      if (mounted) setState(() => _aiBusy = false);
+    }
+  }
+
+  void _undoAi() {
+    final prev = _undoBody;
+    if (prev == null) return;
+    setState(() {
+      _bodyCtl.text = prev;
+      _undoBody = null;
+    });
+    appState.showToast('已撤销');
+  }
+
+  int get _mediaCount => _media.length + _remote.length + _localMedia.length;
+
   Future<void> _pickMedia() async {
-    if (_media.length + _remote.length >= _maxCount) {
+    if (_mediaCount >= _maxCount) {
       appState.showToast('最多 $_maxCount 个媒体文件');
       return;
     }
-    final m = await pickMediaWithVideo();
-    if (m == null) return;
-    if (m.isVideo && m.sizeBytes > _videoMaxBytes) {
-      appState.showToast('视频请控制在 30MB 以内（当前 ${m.sizeText}）');
+    final remaining = _maxCount - _mediaCount;
+    if (lb.localBridgeAvailable) {
+      // 壳内：原生文件面板，直接落本机磁盘（单机模式）。
+      final refs = await lb.pickMediaLocal(allowVideo: true, maxCount: remaining);
+      if (refs.isEmpty) return; // 用户取消不算错
+      setState(() => _localMedia.addAll(refs));
       return;
     }
-    if (!m.isVideo && m.sizeBytes > _imgMaxBytes) {
-      appState.showToast('图片请控制在 10MB 以内（当前 ${m.sizeText}）');
+    final list = await pickMediaList(allowVideo: true, max: remaining);
+    if (list.isEmpty) {
+      appState.showToast('没有选择文件，或当前环境不支持选图');
       return;
     }
-    setState(() => _media.add(m));
+    for (final m in list) {
+      if (m.isVideo && m.sizeBytes > _videoMaxBytes) {
+        appState.showToast('视频请控制在 30MB 以内（${m.name} ${m.sizeText}）');
+        continue;
+      }
+      if (!m.isVideo && m.sizeBytes > _imgMaxBytes) {
+        appState.showToast('图片请控制在 10MB 以内（${m.name} ${m.sizeText}）');
+        continue;
+      }
+      _media.add(m);
+    }
+    if (mounted) setState(() {});
   }
 
   /// 当前所有媒体里第一张「图片」作为封面（纯视频时无封面，由卡片走视频样式）。
@@ -158,7 +291,13 @@ class _PublishState extends State<Publish> {
     }
     if (_submitting) return;
 
-    // —— 演示模式：走本地 mock ——
+    // —— 壳内：单机优先（微信聊天记录式：本地是主存储）——
+    if (lb.localBridgeAvailable && !_editing) {
+      await _submitLocal();
+      return;
+    }
+
+    // —— 演示模式（浏览器游客）：走本地 mock ——
     if (!CloudRepo.available && !_editing) {
       try {
         bridge.publishEx(
@@ -245,16 +384,87 @@ class _PublishState extends State<Publish> {
     }
   }
 
+  /// 单机优先提交：落本机磁盘；选「发布到广场」时进发件箱，
+  /// 联网后自动补传（当场在线则立即上传）。
+  Future<void> _submitLocal() async {
+    setState(() => _submitting = true);
+    try {
+      final now = DateTime.now();
+      // 字节态媒体（如文字成图 PNG）先落盘成本机引用
+      for (final m in List<MediaPick>.from(_media)) {
+        final ref = await lb.importMediaBytes(m.bytes, m.name);
+        if (ref != null) {
+          _localMedia.add(ref);
+          _media.remove(m);
+        }
+      }
+      final kind = _kind == 'app'
+          ? 'app'
+          : (_localMedia.isNotEmpty && _localMedia.every((m) => m.isVideo)
+              ? 'video'
+              : 'image_text');
+      final cover = _pickLocalCover();
+      final note = LocalNote(
+        id: LocalNoteStore.newId(now),
+        kind: kind,
+        title: _titleCtl.text.trim(),
+        content: _bodyCtl.text.trim(),
+        url: _kind == 'app' ? _urlCtl.text.trim() : null,
+        createdAt: now,
+        scope: _scope == 'discover' ? 'discover' : 'local',
+        status: 'local',
+        media: _localMedia
+            .map((m) => LocalMedia(
+                ref: m.ref,
+                name: m.name,
+                isVideo: m.isVideo,
+                width: m.width,
+                height: m.height))
+            .toList(),
+        coverRef: cover?.ref,
+        coverWidth: cover?.width ?? 0,
+        coverHeight: cover?.height ?? 0,
+      );
+      localNoteStore.add(note);
+      await localNoteStore.flush();
+
+      String message;
+      if (_scope == 'discover') {
+        note.pendingCloud = true;
+        await outbox.enqueue(note.id);
+        await outbox.processDue(); // 在线即当场传完；离线留在队列
+        message = note.cloudNoteId != null
+            ? '已保存到本机并发布到广场'
+            : '已保存到本机，联网后自动发布到广场';
+      } else {
+        message = '已保存到本机，仅自己可见';
+      }
+      if (mounted) setState(() => _submitting = false);
+      _showSuccess(customMessage: message);
+    } catch (_) {
+      if (mounted) setState(() => _submitting = false);
+      appState.showToast('保存失败，请重试');
+    }
+  }
+
+  lb.LocalMediaRef? _pickLocalCover() {
+    for (final m in _localMedia) {
+      if (!m.isVideo) return m;
+    }
+    return null;
+  }
+
   /// 发布成功：统一弹窗样式，主按钮去「我的」，次按钮回首页。
-  void _showSuccess() {
+  void _showSuccess({String? customMessage}) {
     showQDialog<void>(
       context,
       Builder(
         builder: (ctx) => QDialogCard(
           title: _editing ? '已保存' : '发布成功',
-          message: _kind == 'app'
-              ? '网站已提交，稍后会在「发现」的应用集市里展示'
-              : '内容已保存到云端，稍后会在「推荐」里展示',
+          message: customMessage ??
+              (_kind == 'app'
+                  ? '网站已提交，稍后会在「发现」的应用集市里展示'
+                  : '内容已保存到云端，稍后会在「推荐」里展示'),
           icon: Icons.check_rounded,
           heroIcon: true,
           actions: [
@@ -360,11 +570,35 @@ class _PublishState extends State<Publish> {
               // —— 类型选择：生活（图文 + 视频）/ 网站 ——
               Row(
                 children: [
-                  _kindChip('生活', Icons.auto_awesome_mosaic_outlined, 'image_text'),
+                  _kindChip('生活', Icons.auto_awesome_mosaic_outlined,
+                      on: _kind == 'image_text',
+                      onTap: () => _setKind('image_text')),
                   const SizedBox(width: kSpace2),
-                  _kindChip('网站', Icons.public, 'app'),
+                  _kindChip('网站', Icons.public,
+                      on: _kind == 'app', onTap: () => _setKind('app')),
                 ],
               ),
+              // —— 可见范围：仅本机 / 发布到广场（单机能力仅壳内可用）——
+              if (lb.localBridgeAvailable && !_editing) ...[
+                const SizedBox(height: kSpace3),
+                Row(
+                  children: [
+                    _kindChip('仅本机', Icons.computer_outlined,
+                        on: _scope == 'local',
+                        onTap: () => _setScope('local')),
+                    const SizedBox(width: kSpace2),
+                    _kindChip('发布到广场', Icons.public_rounded,
+                        on: _scope == 'discover',
+                        onTap: () => _setScope('discover')),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: kSpace2),
+                  child: Text(_scopeHint,
+                      style: const TextStyle(
+                          fontSize: kFontXs, color: kSub, height: 1.5)),
+                ),
+              ],
               const SizedBox(height: kSpace3),
               TextField(
                 controller: _titleCtl,
@@ -452,11 +686,70 @@ class _PublishState extends State<Publish> {
                   _option(Icons.location_on_outlined, '你在哪里'),
                   _option(Icons.alternate_email_rounded, '@ 好友'),
                   QPressable(
-                    onTap: _aiTitle,
+                    onTap: _textToImage,
+                    child: _option(Icons.texture_rounded, '文字成图'),
+                  ),
+                  QPressable(
+                    onTap: _aiBusy ? null : _aiWrite,
+                    child: _aiBusy
+                        ? const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 1.6, color: kBrand)),
+                              SizedBox(width: kSpace1),
+                              Text('AI 思考中…',
+                                  style: TextStyle(
+                                      fontSize: kFontBody, color: kSub)),
+                            ],
+                          )
+                        : _option(Icons.edit_note_rounded, 'AI 帮写'),
+                  ),
+                  QPressable(
+                    onTap: _aiBusy ? null : _aiPolish,
+                    child: _option(Icons.auto_fix_high_rounded, 'AI 美化'),
+                  ),
+                  QPressable(
+                    onTap: _aiBusy ? null : _aiTitle,
                     child: _option(Icons.auto_awesome_rounded, 'AI 标题'),
                   ),
                 ],
               ),
+              // AI 覆盖正文后的撤销入口
+              if (_undoBody != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: kSpace3),
+                  child: Row(
+                    children: [
+                      QPressable(
+                        onTap: _undoAi,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: kSpace3, vertical: kSpace1),
+                          decoration: BoxDecoration(
+                            color: kField,
+                            borderRadius:
+                                BorderRadius.circular(kRadiusLg),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.undo_rounded,
+                                  size: 13, color: kSub),
+                              SizedBox(width: kSpace1),
+                              Text('撤销 AI 修改',
+                                  style: TextStyle(
+                                      fontSize: kFontXs, color: kSub)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: kSpace5),
             ],
           ),
@@ -469,7 +762,7 @@ class _PublishState extends State<Publish> {
   /// 网站类型的媒体是「介绍素材」，第一张图片同时作为推荐流封面。
   Widget _mediaSection() {
     final isApp = _kind == 'app';
-    final empty = _media.isEmpty && _remote.isEmpty;
+    final empty = _mediaCount == 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -482,7 +775,7 @@ class _PublishState extends State<Publish> {
                     color: kText)),
             const SizedBox(width: kSpace2),
             Text(
-              isApp ? '可选' : '可选 · ${_media.length + _remote.length}/$_maxCount',
+              isApp ? '可选' : '可选 · $_mediaCount/$_maxCount',
               style: const TextStyle(fontSize: kFontXs, color: kSub),
             ),
           ],
@@ -516,8 +809,9 @@ class _PublishState extends State<Publish> {
             childAspectRatio: 1,
             children: [
               ..._remote.asMap().entries.map((e) => _remoteCell(e.value, e.key)),
+              ..._localMedia.asMap().entries.map((e) => _localCell(e.value, e.key)),
               ..._media.asMap().entries.map((e) => _mediaCell(e.value, e.key)),
-              if (_media.length + _remote.length < _maxCount) _addCell(),
+              if (_mediaCount < _maxCount) _addCell(),
             ],
           ),
       ],
@@ -576,6 +870,77 @@ class _PublishState extends State<Publish> {
             child: QPressable(
               pressedScale: 0.85,
               onTap: () => setState(() => _media.removeAt(index)),
+              child: Container(
+                width: 18,
+                height: 18,
+                decoration: const BoxDecoration(
+                    color: Colors.black54, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: const Icon(Icons.close, size: 12, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 壳内本地导入的媒体：quanzi://media 直读磁盘预览。
+  Widget _localCell(lb.LocalMediaRef m, int index) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(kRadiusXs),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (m.isVideo)
+            Container(
+              color: const Color(0xFF22222A),
+              alignment: Alignment.center,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.play_circle_fill_rounded,
+                      color: Colors.white, size: 32),
+                  const SizedBox(height: kSpace1),
+                  Text(m.sizeText,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: kFontBadge)),
+                ],
+              ),
+            )
+          else
+            Positioned.fill(
+              child: QAsyncImage(
+                m.url,
+                fit: BoxFit.cover,
+                fallback: Container(
+                  color: kBrandSoft,
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.image, color: kBrand),
+                ),
+              ),
+            ),
+          if (m.isVideo)
+            Positioned(
+              left: 4,
+              bottom: 4,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: kSpace1, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(kRadiusXs),
+                ),
+                child: const Text('视频',
+                    style: TextStyle(color: Colors.white, fontSize: kFontBadge)),
+              ),
+            ),
+          Positioned(
+            top: 2,
+            right: 2,
+            child: QPressable(
+              pressedScale: 0.85,
+              onTap: () => setState(() => _localMedia.removeAt(index)),
               child: Container(
                 width: 18,
                 height: 18,
@@ -681,14 +1046,10 @@ class _PublishState extends State<Publish> {
     );
   }
 
-  Widget _kindChip(String label, IconData icon, String value) {
-    final on = _kind == value;
+  Widget _kindChip(String label, IconData icon,
+      {required bool on, required VoidCallback onTap}) {
     return QPressable(
-      onTap: () {
-        if (_kind == value) return;
-        HapticFeedback.selectionClick();
-        setState(() => _kind = value);
-      },
+      onTap: onTap,
       child: AnimatedContainer(
         duration: kDurFast,
         padding: const EdgeInsets.symmetric(horizontal: kSpace4, vertical: kSpace2),
@@ -721,6 +1082,69 @@ class _PublishState extends State<Publish> {
     );
   }
 
+  void _setKind(String value) {
+    if (_kind == value) return;
+    HapticFeedback.selectionClick();
+    setState(() => _kind = value);
+  }
+
+  void _setScope(String value) {
+    if (_scope == value) return;
+    HapticFeedback.selectionClick();
+    setState(() => _scope = value);
+    kvSet('qz_publish_scope', value);
+  }
+
+  /// 可见范围的状态说明（发布按钮下的小字，按环境与网络切换）。
+  String get _scopeHint {
+    if (_scope == 'local') return '仅保存到本机磁盘，不上传云端';
+    if (!lb.localBridgeAvailable) return '将发布到广场（需联网）';
+    return '将保存到本机 · 联网后自动发布到广场';
+  }
+
+  /// 文字成图：选模板 → 渲染 PNG → 进媒体列表（小红书式文字笔记）。
+  Future<void> _textToImage() async {
+    final title = _titleCtl.text.trim();
+    final body = _bodyCtl.text.trim();
+    if (title.isEmpty && body.isEmpty) {
+      appState.showToast('先写点文字，再生成图片卡片');
+      return;
+    }
+    if (_mediaCount >= _maxCount) {
+      appState.showToast('最多 $_maxCount 个媒体文件');
+      return;
+    }
+    final tpl = await showModalBottomSheet<TextCardTemplate>(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusLg)),
+      ),
+      builder: (ctx) => _TemplatePickerSheet(
+        title: title,
+        content: body,
+        author: appState.displayName,
+      ),
+    );
+    if (tpl == null || !mounted) return;
+    final bytes = await renderTextCardPng(
+      context,
+      template: tpl,
+      title: title,
+      content: body,
+      author: appState.displayName,
+    );
+    if (!mounted) return;
+    if (bytes == null) {
+      appState.showToast('当前环境不支持生成图片');
+      return;
+    }
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    setState(() => _media.add(MediaPick(bytes, 'text_card_$ts.png', 'image/png')));
+    appState.showToast('已生成「${tpl.name}」图片卡片');
+  }
+
   Widget _option(IconData icon, String label) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -730,4 +1154,85 @@ class _PublishState extends State<Publish> {
               style: const TextStyle(fontSize: kFontBody, color: kText)),
         ],
       );
+}
+
+/// 文字成图模板选择弹层：真实模板卡片等比缩放预览。
+class _TemplatePickerSheet extends StatelessWidget {
+  final String title;
+  final String content;
+  final String author;
+  const _TemplatePickerSheet({
+    required this.title,
+    required this.content,
+    required this.author,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(kSpace4, kSpace4, kSpace4, kSpace5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('选一个模板，把文字变成图片',
+                style: TextStyle(
+                    fontSize: kFontLg,
+                    fontWeight: FontWeight.bold,
+                    color: kText)),
+            const SizedBox(height: kSpace4),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: kSpace3,
+              crossAxisSpacing: kSpace3,
+              childAspectRatio: 390 / 560,
+              children: [
+                for (final tpl in textCardTemplates)
+                  QPressable(
+                    onTap: () => Navigator.of(context).pop(tpl),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(kRadiusMd),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                boxShadow: kCardShadow,
+                                borderRadius:
+                                    BorderRadius.circular(kRadiusMd),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.fill,
+                                child: SizedBox(
+                                  width: 390,
+                                  height: 520,
+                                  child: TextCardView(
+                                    template: tpl,
+                                    title: title,
+                                    content: content,
+                                    author: author,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: kSpace1),
+                        Text(tpl.name,
+                            style: const TextStyle(
+                                fontSize: kFontXs, color: kSub)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -1,0 +1,148 @@
+/// Web 实现：运行时探测壳注入的 window.QuanziBridge。
+/// 浏览器里该对象不存在 → available = false，全部方法安全降级。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:html' as html;
+import 'dart:js_interop';
+
+import 'local_bridge.dart';
+
+@JS('QuanziBridge')
+external _Bridge? get _qb;
+
+@JS('QuanziBridge')
+extension type _Bridge._(JSObject _) implements JSObject {
+  external JSPromise<JSString> call(JSString method, JSString payloadJson);
+}
+
+bool get available => _qb != null;
+
+Future<Map<String, dynamic>> _call(String method,
+    [Map<String, dynamic> payload = const {}]) async {
+  final b = _qb;
+  if (b == null) throw StateError('本地桥不可用');
+  final raw = await b.call(method.toJS, jsonEncode(payload).toJS).toDart;
+  return jsonDecode(raw.toDart) as Map<String, dynamic>;
+}
+
+Future<List<LocalMediaRef>> pickMediaLocal(
+    {bool allowVideo = true, int maxCount = 9}) async {
+  if (!available) return const [];
+  try {
+    final res = await _call('pickMediaLocal', {
+      'allowVideo': allowVideo,
+      'maxCount': maxCount,
+    });
+    final items = res['items'];
+    if (items is! List) return const [];
+    return items
+        .map((e) => LocalMediaRef.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  } catch (_) {
+    return const [];
+  }
+}
+
+Future<List<int>?> readLocalMedia(String ref) async {
+  if (!available || ref.isEmpty) return null;
+  try {
+    // 4MB 一段，避免超大视频一次性传 base64 卡住 JS 桥。
+    const chunk = 4 * 1024 * 1024;
+    final out = <int>[];
+    var offset = 0;
+    while (true) {
+      final res = await _call('readMediaBase64', {
+        'ref': ref,
+        'offset': offset,
+        'length': chunk,
+      });
+      if (res['error'] != null) return null;
+      final data = const Base64Decoder().convert((res['data'] ?? '') as String);
+      out.addAll(data);
+      if ((res['eof'] as bool?) ?? true) break;
+      offset = out.length;
+    }
+    return out;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<bool> saveNotesJson(String json) async {
+  if (!available) return false;
+  try {
+    final res = await _call('saveNotes', {'json': json});
+    return res['error'] == null;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<String> readNotesJson() async {
+  if (!available) return '';
+  try {
+    final res = await _call('readNotes');
+    return (res['json'] ?? '') as String;
+  } catch (_) {
+    return '';
+  }
+}
+
+Future<bool> saveOutboxJson(String json) async {
+  if (!available) return false;
+  try {
+    final res = await _call('saveOutbox', {'json': json});
+    return res['error'] == null;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<String> readOutboxJson() async {
+  if (!available) return '';
+  try {
+    final res = await _call('readOutbox');
+    return (res['json'] ?? '') as String;
+  } catch (_) {
+    return '';
+  }
+}
+
+Future<void> deleteLocalMedia(String ref) async {
+  if (!available || ref.isEmpty) return;
+  try {
+    await _call('deleteMedia', {'ref': ref});
+  } catch (_) {}
+}
+
+Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async {
+  if (!available) return null;
+  try {
+    final res = await _call('importMedia', {
+      'base64': base64Encode(bytes),
+      'name': name,
+    });
+    if (res['error'] != null || res['ref'] == null) return null;
+    return LocalMediaRef.fromJson(res);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<bool> netOnline() async {
+  if (!available) return true;
+  try {
+    final res = await _call('netStatus');
+    return (res['online'] as bool?) ?? true;
+  } catch (_) {
+    return true;
+  }
+}
+
+/// 壳的网络监听推送 qz-net 自定义事件（Swift NWPathMonitor）。
+Stream<bool> netChangeStream() => html.document.on['qz-net'].map((e) {
+      final detail = e is html.CustomEvent ? e.detail : null;
+      return detail is bool ? detail : true;
+    });

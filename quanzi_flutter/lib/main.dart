@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'app_state.dart';
 import 'app_shell.dart';
 import 'device_frame.dart';
+import 'local/outbox.dart';
 import 'site_guard.dart';
 import 'theme.dart';
 
@@ -38,6 +39,8 @@ void main() {
   }
   // 站点域名白名单：与首屏并行加载，拉到配置后才判定放行与否
   SiteGuard.instance.load();
+  // 单机库：本机笔记 + 发件箱（壳内生效；浏览器端自动空转）
+  initLocalLibrary();
   appState.restoreCloudSession(); // 恢复云端会话 / 处理 OAuth 回调（异步，完成后自动刷新 UI）
   runApp(const QuanziApp());
 }

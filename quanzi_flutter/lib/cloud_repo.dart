@@ -187,6 +187,11 @@ class CloudRepo {
     // 直接当 URL 用：随站点发布、改域名不失效，也省一次签名请求。
     final cloudPaths = <String>[];
     for (final p in paths) {
+      if (p.startsWith('quanzi://')) {
+        // 单机媒体：壳内 LocalSchemeHandler 直读磁盘，原样当 URL 用。
+        map[p] = p;
+        continue;
+      }
       if (p.startsWith('/')) {
         final origin = _siteOrigin();
         if (origin != null) {
@@ -484,13 +489,22 @@ class CloudRepo {
   }
 
   /// 上传媒体文件，返回存储路径（失败 null）。
+  ///
+  /// [idemKey] 非空时（发件箱补传），路径由幂等键决定：重传覆盖同一对象，
+  /// 断网重试不会产生重复副本。
   static Future<String?> uploadMedia(List<int> bytes, String name,
-      String contentType) async {
+      String contentType,
+      {String? idemKey, int index = 0}) async {
     final uid = appState.cloudUid ?? 'anon';
     final ext = name.contains('.') ? name.split('.').last : 'jpg';
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final rand = (bytes.length ^ ts) & 0xFFFF;
-    final path = 'shared/$uid/notes/${ts}_$rand.$ext';
+    final String path;
+    if (idemKey != null && idemKey.isNotEmpty) {
+      path = 'shared/$uid/notes/${idemKey}_$index.$ext';
+    } else {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final rand = (bytes.length ^ ts) & 0xFFFF;
+      path = 'shared/$uid/notes/${ts}_$rand.$ext';
+    }
     final r = await CloudData.storageUpload({
       'path': path,
       'bytes': bytes,
@@ -498,6 +512,31 @@ class CloudRepo {
     });
     if (r['error'] != null) return null;
     return path;
+  }
+
+  /// 发件箱防重复插入：查我名下是否已有媒体路径以 [idemKey]_ 开头的帖子。
+  /// 断网补传中途崩溃后重启，命中即视为已发布，直接绑定该帖 id。
+  static Future<int?> findPublishedByIdemKey(String idemKey) async {
+    if (idemKey.isEmpty) return null;
+    final res = await CloudData.dbSelect({
+      'table': 'notes',
+      'columns': 'id,media',
+      'inList': {'col': 'owner_id', 'arr': _group.toList()},
+      'limit': 200,
+    });
+    if (res['error'] != null) return null;
+    for (final e in (res['data'] as List? ?? [])) {
+      final r = Map<String, dynamic>.from(e as Map);
+      final media = (r['media'] as List? ?? const [])
+          .map((x) => x.toString())
+          .where((x) => x.contains('${idemKey}_'))
+          .toList();
+      if (media.isNotEmpty) {
+        final id = int.tryParse(r['id'].toString());
+        if (id != null) return id;
+      }
+    }
+    return null;
   }
 
   /// 便捷：把 Note 列表转 JSON（调试用）。

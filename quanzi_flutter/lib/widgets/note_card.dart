@@ -12,7 +12,11 @@ class NoteCard extends StatelessWidget {
   final Note note;
   final VoidCallback? onOpen;
   final VoidCallback? onLike;
-  const NoteCard(this.note, {this.onOpen, this.onLike, super.key});
+  final VoidCallback? onLongPress;
+  /// 左上角自定义角标（如「仅本机」「待发布」），null 不显示。
+  final String? badgeText;
+  const NoteCard(this.note,
+      {this.onOpen, this.onLike, this.onLongPress, this.badgeText, super.key});
 
   static const double _appHeader = 108;
 
@@ -84,7 +88,9 @@ class NoteCard extends StatelessWidget {
     // 用实际可用宽度算头图高度：图片比例决定高度，卡片宽度不同高度也不同
     return LayoutBuilder(builder: (context, constraints) {
       final headerH = _headerFor(constraints.maxWidth - cardGap * 2);
-      return QPressable(
+      return GestureDetector(
+        onLongPress: onLongPress,
+        child: QPressable(
         onTap: onOpen,
           child: Container(
             margin: const EdgeInsets.all(cardGap),
@@ -200,6 +206,7 @@ class NoteCard extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   });
   }
@@ -218,18 +225,34 @@ class NoteCard extends StatelessWidget {
 
     // 云端真实封面图（含应用介绍图；失败回退到渐变头图）
     if (note.coverUrl != null && note.coverUrl!.isNotEmpty) {
-      return SizedBox(
-        width: double.infinity,
-        height: headerH,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: QAsyncImage(
-                note.coverUrl!,
-                width: double.infinity,
-                height: headerH,
-                fallback: _gradientHeader(base, headerH),
+    return SizedBox(
+      width: double.infinity,
+      height: headerH,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: QAsyncImage(
+              note.coverUrl!,
+              width: double.infinity,
+              height: headerH,
+              fallback: _gradientHeader(base, headerH),
+            ),
+          ),
+          if (badgeText != null)
+            Positioned(
+              left: 8,
+              top: 8,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(kRadiusXs),
+                ),
+                child: Text(badgeText!,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: kFontBadge)),
               ),
             ),
             // 视频内容：封面上叠一个播放角标

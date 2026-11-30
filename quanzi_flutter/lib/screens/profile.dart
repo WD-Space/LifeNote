@@ -5,13 +5,17 @@ import '../app_state.dart';
 import '../bridge/bridge.dart';
 import '../cloud_data.dart';
 import '../cloud_repo.dart';
+import '../local/local_bridge.dart' as lb;
+import '../local/local_note_store.dart';
+import '../local/outbox.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../users.dart';
 import '../widgets/waterfall.dart';
 
 /// 个人中心：资料头部、获赞/关注/粉丝统计、
-/// 生活/网站/赞过三个 Tab。云会话下读真实云端数据；演示模式走本地 mock。
+/// 生活/网站/赞过/本机（壳内）Tab。云会话下读真实云端数据；演示模式走本地 mock。
+/// 「本机」tab 是单机模式入口：不需要登录，管理存在本机磁盘的笔记。
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
   @override
@@ -19,6 +23,9 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  /// 壳内才有单机能力（本机 tab）。
+  bool get _hasLocal => lb.localBridgeAvailable;
+
   int _tab = 0;
   List<List<Note>> _tabNotes = [[], [], []];
   String _desc = '一个热爱生活的人';
@@ -37,7 +44,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _load();
   }
 
+  /// 本机笔记（映射成 Note 供瀑布流复用）。
+  List<Note> get _localNotes => localNoteStore.notes
+      .map((n) => LocalNoteStore.toNote(n, authorName: appState.displayName))
+      .toList();
+
+  String? _localBadge(Note n) {
+    final raw = localNoteStore.byId(n.id);
+    if (raw == null) return null;
+    if (raw.pendingCloud) return '待发布';
+    if (raw.cloudNoteId != null) return '已发布';
+    return '仅本机';
+  }
+
   Future<void> _load() async {
+    // 本机笔记：无需登录，始终加载（单机模式核心）
+    if (_hasLocal) {
+      await localNoteStore.load();
+    }
     if (_needLogin) {
       _cloud = false;
       _tabNotes = [[], [], []];
@@ -139,7 +163,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       } catch (_) {}
     }
 
-    final notes = _tabNotes[_tab];
+    final isLocalTab = _hasLocal && _tab == 3;
+    final notes = _tab < _tabNotes.length ? _tabNotes[_tab] : <Note>[];
     final myName = needLogin
         ? '未登录'
         : (appState.cloudName != null && appState.cloudName!.isNotEmpty)
@@ -187,25 +212,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
             switchInCurve: Curves.easeOut,
             child: KeyedSubtree(
               key: ValueKey(_tab),
-              child: needLogin
-                  ? QStateView(
-                      status: QViewStatus.noAuth,
-                      title: '登录后查看你的主页',
-                      desc: '发布内容、获赞与粉丝数据登录后才会显示',
-                      actionText: '去登录',
-                      onAction: () => appState.push('login'),
-                    )
-                  : notes.isEmpty
-                  ? _empty()
-                  : Padding(
-                      padding: const EdgeInsets.only(
-                          top: kSpace2, bottom: kSpace3),
-                      child: Waterfall(
-                        notes: notes,
-                        onOpen: (n) => appState.push('noteDetail', n.id),
-                        onLike: _cloud ? _like : null,
-                      ),
-                    ),
+              child: isLocalTab
+                  ? _localTabBody()
+                  : needLogin
+                      ? QStateView(
+                          status: QViewStatus.noAuth,
+                          title: '登录后查看你的主页',
+                          desc: '发布内容、获赞与粉丝数据登录后才会显示',
+                          actionText: '去登录',
+                          onAction: () => appState.push('login'),
+                        )
+                      : notes.isEmpty
+                          ? _empty()
+                          : Padding(
+                              padding: const EdgeInsets.only(
+                                  top: kSpace2, bottom: kSpace3),
+                              child: Waterfall(
+                                notes: notes,
+                                onOpen: (n) => appState.push('noteDetail', n.id),
+                                onLike: _cloud ? _like : null,
+                              ),
+                            ),
             ),
           ),
           const SizedBox(height: kSpace8),
@@ -295,17 +322,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _tabBar() {
+    final labels = [
+      '生活 ${_tabNotes.isNotEmpty ? _tabNotes[0].length : 0}',
+      '网站 ${_tabNotes.length > 1 ? _tabNotes[1].length : 0}',
+      '赞过 ${_tabNotes.length > 2 ? _tabNotes[2].length : 0}',
+      if (_hasLocal) '本机 ${_localNotes.length}',
+    ];
     return Container(
       color: Colors.white,
       child: Column(
         children: [
           QSegmentTab(
-            labels: [
-              '生活 ${_tabNotes[0].length}',
-              '网站 ${_tabNotes[1].length}',
-              '赞过 ${_tabNotes[2].length}',
-            ],
-            index: _tab,
+            labels: labels,
+            index: _tab.clamp(0, labels.length - 1),
             centered: false,
             onChanged: (i) {
               if (i == _tab) return;
@@ -318,6 +347,151 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
+  }
+
+  /// 本机 tab：发件箱横幅 + 本机笔记瀑布流（长按出管理菜单）。
+  Widget _localTabBody() {
+    final notes = _localNotes;
+    final pending = outbox.pendingCount;
+    final failed = outbox.failedCount;
+    return Column(
+      children: [
+        if (pending > 0 || failed > 0)
+          _outboxBanner(pending, failed),
+        Expanded(
+          child: notes.isEmpty
+              ? QEmpty(
+                  icon: Icons.computer_outlined,
+                  title: '本机还没有内容',
+                  desc: '发布时选「仅本机」或离线发布的内容都收在这里',
+                  actionText: '去发布',
+                  onAction: () => appState.push('publish'),
+                  vertical: 56,
+                )
+              : SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: kSpace2, bottom: kSpace3),
+                    child: Waterfall(
+                      notes: notes,
+                      onOpen: (n) => appState.push('noteDetail', n.id),
+                      onLongPress: _localMenu,
+                      badgeFor: _localBadge,
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _outboxBanner(int pending, int failed) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(kSpace3, kSpace3, kSpace3, 0),
+      padding: const EdgeInsets.symmetric(horizontal: kSpace3, vertical: kSpace2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF6EC),
+        borderRadius: BorderRadius.circular(kRadiusMd),
+        border: Border.all(color: kBrand.withValues(alpha: 0.18)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.mark_email_unread_outlined, size: 16, color: kBrand),
+          const SizedBox(width: kSpace2),
+          Expanded(
+            child: Text(
+              failed > 0
+                  ? '$pending 条待发布 · $failed 条失败，稍后自动重试'
+                  : '$pending 条待发布，联网后自动发布到广场',
+              style: const TextStyle(fontSize: kFontXs, color: kText),
+            ),
+          ),
+          QPressable(
+            onTap: () async {
+              // 手动重试：清空退避时间立即补传
+              for (final e in outbox.entries) {
+                e.nextAttemptAt = DateTime.fromMillisecondsSinceEpoch(0);
+              }
+              await outbox.processDue();
+              if (mounted) setState(() {});
+              appState.showToast('已尝试同步');
+            },
+            child: const Text('立即同步',
+                style: TextStyle(
+                    fontSize: kFontXs,
+                    color: kBrand,
+                    fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 本机笔记长按菜单：发布到广场 / 删除。
+  Future<void> _localMenu(Note n) async {
+    final raw = localNoteStore.byId(n.id);
+    if (raw == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusLg)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: kSpace3),
+            if (raw.cloudNoteId == null)
+              ListTile(
+                leading: const Icon(Icons.public_rounded, color: kBrand),
+                title: const Text('发布到广场'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _publishLocalToSquare(raw);
+                },
+              ),
+            if (raw.cloudNoteId != null && raw.pendingCloud)
+              ListTile(
+                leading: const Icon(Icons.refresh_rounded, color: kBrand),
+                title: const Text('重新同步到广场'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _publishLocalToSquare(raw);
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded, color: kText),
+              title: const Text('删除（连同本机媒体）'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _deleteLocal(raw);
+              },
+            ),
+            const SizedBox(height: kSpace3),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _publishLocalToSquare(LocalNote raw) async {
+    raw.pendingCloud = true;
+    await localNoteStore.flush();
+    await outbox.enqueue(raw.id);
+    await outbox.processDue();
+    if (!mounted) return;
+    setState(() {});
+    appState.showToast(raw.cloudNoteId != null
+        ? '已发布到广场'
+        : '已加入发件箱，联网后自动发布');
+  }
+
+  Future<void> _deleteLocal(LocalNote raw) async {
+    await localNoteStore.remove(raw.id);
+    await localNoteStore.flush();
+    if (!mounted) return;
+    setState(() {});
+    appState.showToast('已删除');
   }
 
   Future<void> _like(Note n) async {

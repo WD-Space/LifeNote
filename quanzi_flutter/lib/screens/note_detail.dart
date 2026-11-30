@@ -5,7 +5,10 @@ import '../app_state.dart';
 import '../bridge/bridge.dart';
 import '../cloud_health.dart';
 import '../cloud_repo.dart';
+import '../local/local_note_store.dart';
+import '../local/outbox.dart';
 import '../models.dart';
+
 import '../theme.dart';
 import '../users.dart';
 import '../widgets/emoji_icon.dart';
@@ -33,6 +36,9 @@ class _NoteDetailState extends State<NoteDetail> {
   bool get _isMine =>
       _cloud && note != null && (note!.authorId == appState.cloudUid);
 
+  /// 本机笔记（id 以 l_ 开头）：单机模式，无云端互动。
+  bool get _isLocalNote => widget.id.startsWith('l_');
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +61,23 @@ class _NoteDetailState extends State<NoteDetail> {
   }
 
   Future<void> _load() async {
+    // —— 本机笔记：单机模式，直接读本机仓库 ——
+    if (_isLocalNote) {
+      _cloud = false;
+      final raw = localNoteStore.byId(widget.id);
+      if (raw != null) {
+        note = LocalNoteStore.toNote(raw,
+            authorName: appState.displayName);
+        // 未上云的本机笔记同步一次（若有待发任务）
+        if (raw.pendingCloud) {
+          // 不阻塞详情打开；横幅在「我-本机」里提供同步
+        }
+      }
+      comments = [];
+      if (!mounted) return;
+      setState(() => _loading = false);
+      return;
+    }
     // 云端帖子：id 为纯数字且云服务可用（游客也能读公开内容）
     if (CloudRepo.readable && int.tryParse(widget.id) != null) {
       _cloud = true;
@@ -261,41 +284,68 @@ class _NoteDetailState extends State<NoteDetail> {
               padding: const EdgeInsets.fromLTRB(
                   kSpace4, kSpace3, kSpace4, kSpace6),
               children: [
-                // 头图：云端封面图优先，回退渐变 emoji
-                _cover(n),
-                // 应用：详情页顶部提供打开入口（克制样式，不和正文抢）
-                if (n.isApp) ...[_appEntry(n), const SizedBox(height: kSpace5)],
-                _authorRow(n),
-                const SizedBox(height: kSpace4),
-                Text(
-                  n.title,
-                  style: const TextStyle(
-                    fontSize: kFontXl,
-                    height: 1.35,
-                    fontWeight: FontWeight.bold,
-                    color: kText,
-                  ),
-                ),
-                if (n.content.trim().isNotEmpty) ...[
-                  const SizedBox(height: kSpace3),
+                if (n.isApp) ...[
+                  // 应用详情：首屏是应用头卡（图标 + 名称 + 打开入口），
+                  // 封面/介绍图作为截图放到正文后——不能让一张营销巨图占满两屏。
+                  _appHeader(n),
+                  const SizedBox(height: kSpace4),
+                  _authorRow(n),
+                  const SizedBox(height: kSpace4),
+                  if (n.content.trim().isNotEmpty) ...[
+                    Text(
+                      n.content,
+                      style: const TextStyle(
+                        fontSize: kFontMd,
+                        height: 1.75,
+                        color: Color(0xFF3A3A3A),
+                      ),
+                    ),
+                    const SizedBox(height: kSpace4),
+                  ],
+                  if (n.tags.isNotEmpty) ...[
+                    Wrap(
+                      spacing: kSpace2,
+                      runSpacing: kSpace2,
+                      children: n.tags.map((t) => QTag('#$t')).toList(),
+                    ),
+                    const SizedBox(height: kSpace4),
+                  ],
+                  _introMedia(n, includeCover: true),
+                ] else ...[
+                  // 笔记详情：头图先行（小红书式），标题/正文随后
+                  _cover(n),
+                  _authorRow(n),
+                  const SizedBox(height: kSpace4),
                   Text(
-                    n.content,
+                    n.title,
                     style: const TextStyle(
-                      fontSize: kFontMd,
-                      height: 1.75,
-                      color: Color(0xFF3A3A3A),
+                      fontSize: kFontXl,
+                      height: 1.35,
+                      fontWeight: FontWeight.bold,
+                      color: kText,
                     ),
                   ),
+                  if (n.content.trim().isNotEmpty) ...[
+                    const SizedBox(height: kSpace3),
+                    Text(
+                      n.content,
+                      style: const TextStyle(
+                        fontSize: kFontMd,
+                        height: 1.75,
+                        color: Color(0xFF3A3A3A),
+                      ),
+                    ),
+                  ],
+                  if (n.tags.isNotEmpty) ...[
+                    const SizedBox(height: kSpace4),
+                    Wrap(
+                      spacing: kSpace2,
+                      runSpacing: kSpace2,
+                      children: n.tags.map((t) => QTag('#$t')).toList(),
+                    ),
+                  ],
+                  _introMedia(n),
                 ],
-                if (n.tags.isNotEmpty) ...[
-                  const SizedBox(height: kSpace4),
-                  Wrap(
-                    spacing: kSpace2,
-                    runSpacing: kSpace2,
-                    children: n.tags.map((t) => QTag('#$t')).toList(),
-                  ),
-                ],
-                _introMedia(n),
                 const SizedBox(height: kSpace5),
                 const Divider(height: 1, color: kLine),
                 const SizedBox(height: kSpace4),
@@ -303,50 +353,68 @@ class _NoteDetailState extends State<NoteDetail> {
                 const SizedBox(height: kSpace5),
                 const Divider(height: 1, color: kLine),
                 const SizedBox(height: kSpace4),
-                // —— 评论 ——
-                Row(
-                  children: [
-                    const Text(
-                      '评论',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: kFontMd,
-                      ),
-                    ),
-                    const SizedBox(width: kSpace2),
-                    Text(
-                      '${comments.length}',
-                      style: const TextStyle(fontSize: kFontSm, color: kSub),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: kSpace1),
-                if (comments.isEmpty)
+                // —— 评论（本机笔记未上云，无互动）——
+                if (_isLocalNote)
                   Container(
-                    margin: const EdgeInsets.only(top: kSpace3),
-                    padding: const EdgeInsets.symmetric(vertical: kSpace5),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: kSpace4),
                     decoration: BoxDecoration(
                       color: kField,
                       borderRadius: BorderRadius.circular(kRadiusMd),
                     ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.edit_note_rounded, size: 17, color: kSub),
-                        SizedBox(width: kSpace2),
-                        Text(
-                          '还没有评论，来说两句吧',
-                          style: TextStyle(fontSize: kFontXs, color: kSub),
-                        ),
-                      ],
+                    child: const Text(
+                      '本机内容 · 发布到广场后可点赞评论',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: kFontXs, color: kSub),
                     ),
                   )
-                else
-                  ...comments.map(_commentRow),
+                else ...[
+                  Row(
+                    children: [
+                      const Text(
+                        '评论',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: kFontMd,
+                        ),
+                      ),
+                      const SizedBox(width: kSpace2),
+                      Text(
+                        '${comments.length}',
+                        style: const TextStyle(fontSize: kFontSm, color: kSub),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: kSpace1),
+                  if (comments.isEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: kSpace3),
+                      padding: const EdgeInsets.symmetric(vertical: kSpace5),
+                      decoration: BoxDecoration(
+                        color: kField,
+                        borderRadius: BorderRadius.circular(kRadiusMd),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.edit_note_rounded, size: 17, color: kSub),
+                          SizedBox(width: kSpace2),
+                          Text(
+                            '还没有评论，来说两句吧',
+                            style: TextStyle(fontSize: kFontXs, color: kSub),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ...comments.map(_commentRow),
+                ],
               ],
             ),
           ),
-          _actionBar(n),
+          _isLocalNote
+              ? const SizedBox.shrink()
+              : _actionBar(n),
         ],
       ),
     );
@@ -405,87 +473,96 @@ class _NoteDetailState extends State<NoteDetail> {
     );
   }
 
-  // —— 打开应用入口（白底 + 品牌淡色图标，比整块渐变克制） ——
-  Widget _appEntry(Note n) {
+  // —— 应用详情头卡：图标 + 名称 + 域名 + 打开按钮（首屏即应用身份）——
+  Widget _appHeader(Note n) {
     final offline = n.url == null || n.url!.isEmpty;
-    return QPressable(
-      onTap: () {
-        if (offline) {
-          appState.showToast('该应用尚未上线，敬请期待');
-        } else {
-          appState.push('appView', n);
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.all(kSpace3),
-        decoration: BoxDecoration(
-          color: kBrandSoft,
-          borderRadius: BorderRadius.circular(kRadiusMd),
-          border: Border.all(color: const Color(0xFFFFE0D0)),
+    final hasCover = n.coverUrl != null && n.coverUrl!.isNotEmpty;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // 应用图标：封面裁圆角方块，无封面回退 emoji
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            width: 56,
+            height: 56,
+            color: kBrandSoft,
+            alignment: Alignment.center,
+            child: hasCover
+                ? QAsyncImage(
+                    n.coverUrl!,
+                    width: 56,
+                    height: 56,
+                    fit: BoxFit.cover,
+                    fallback: Text(n.emoji,
+                        style: const TextStyle(fontSize: 26)),
+                  )
+                : Text(n.emoji, style: const TextStyle(fontSize: 26)),
+          ),
         ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(kRadiusXs),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x14000000), blurRadius: 6),
-                ],
-              ),
-              child: Icon(
-                offline ? Icons.cloud_off_rounded : Icons.grid_view_rounded,
-                size: 19,
-                color: offline ? kSub : kBrand,
-              ),
-            ),
-            const SizedBox(width: kSpace3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    offline ? '该应用尚未上线' : '打开应用',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                      color: kText,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    offline ? '上线后会第一时间通知你' : (n.shortHost ?? '免安装，点开即用'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: kFontXs, color: kSub),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: kSpace2),
-            Container(
-              height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: kSpace4),
-              decoration: BoxDecoration(
-                gradient: offline ? null : kBrandGradient,
-                color: offline ? const Color(0xFFEDEDED) : null,
-                borderRadius: BorderRadius.circular(kRadiusMd),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                offline ? '待上线' : '打开',
-                style: TextStyle(
-                  fontSize: kFontXs,
+        const SizedBox(width: kSpace3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                n.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 17,
+                  height: 1.3,
                   fontWeight: FontWeight.bold,
-                  color: offline ? kSub : Colors.white,
+                  color: kText,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 3),
+              Text(
+                offline ? '该应用尚未上线' : (n.shortHost ?? '免安装，点开即用'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: kFontXs, color: kSub),
+              ),
+            ],
+          ),
         ),
-      ),
+        const SizedBox(width: kSpace2),
+        QPressable(
+          onTap: () {
+            if (offline) {
+              appState.showToast('该应用尚未上线，敬请期待');
+            } else {
+              appState.push('appView', n);
+            }
+          },
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: kSpace4),
+            decoration: BoxDecoration(
+              gradient: offline ? null : kBrandGradient,
+              color: offline ? const Color(0xFFEDEDED) : null,
+              borderRadius: BorderRadius.circular(kRadiusMd),
+              boxShadow: offline
+                  ? null
+                  : [
+                      BoxShadow(
+                          color: kBrand.withValues(alpha: 0.28),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3)),
+                    ],
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              offline ? '待上线' : '打开',
+              style: TextStyle(
+                fontSize: kFontSm,
+                fontWeight: FontWeight.bold,
+                color: offline ? kSub : Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -583,11 +660,18 @@ class _NoteDetailState extends State<NoteDetail> {
   }
 
   /// 正文媒体：图片按整宽展示，视频用原生播放器内嵌播放。
-  /// 头图已展示的那张封面会跳过，避免同一张图出现两次。
+  /// 头图已展示的那张封面会跳过（[includeCover] 时不跳，用于应用详情：
+  /// 头部只显示小图标，封面作为第一张介绍截图）。
   /// 图片点击进入全屏查看（自适应窗口、可缩放/滑动）。
-  Widget _introMedia(Note n) {
-    final urls =
-        n.mediaUrls.where((u) => u != n.coverUrl && u.isNotEmpty).toList();
+  Widget _introMedia(Note n, {bool includeCover = false}) {
+    final urls = <String>[
+      if (includeCover &&
+          n.coverUrl != null &&
+          n.coverUrl!.isNotEmpty &&
+          !Note.pathIsVideo(n.coverUrl!))
+        n.coverUrl!,
+      ...n.mediaUrls.where((u) => u.isNotEmpty && u != n.coverUrl),
+    ];
     if (urls.isEmpty) return const SizedBox.shrink();
     final gallery = _gallery(n);
     return Column(

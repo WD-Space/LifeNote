@@ -1,0 +1,87 @@
+/// 单机模式本地桥：与 macOS 壳（WKWebView 注入的 window.QuanziBridge）通信。
+/// 壳内运行时可用（选文件/读写本地笔记/读媒体/网络状态）；浏览器端恒不可用。
+///
+/// 壳与浏览器跑同一个 Web 构建，编译期无法区分，故 Web 实现运行时探测
+/// `window.QuanziBridge`；非 Web 平台走 stub（VM 测试）。
+library;
+
+import 'local_bridge_stub.dart'
+    if (dart.library.js_interop) 'local_bridge_web.dart' as impl;
+
+/// 一次本地导入的媒体引用（文件已拷贝进壳的媒体目录）。
+class LocalMediaRef {
+  /// 媒体文件名（内容 hash + 扩展名），访问地址为 `quanzi://media/<ref>`。
+  final String ref;
+  final String name;
+  final String contentType;
+  final int sizeBytes;
+  final bool isVideo;
+  final int width;
+  final int height;
+
+  const LocalMediaRef({
+    required this.ref,
+    required this.name,
+    required this.contentType,
+    required this.sizeBytes,
+    required this.isVideo,
+    required this.width,
+    required this.height,
+  });
+
+  factory LocalMediaRef.fromJson(Map<String, dynamic> j) => LocalMediaRef(
+        ref: (j['ref'] ?? '').toString(),
+        name: (j['name'] ?? '').toString(),
+        contentType: (j['contentType'] ?? '').toString(),
+        sizeBytes: (j['sizeBytes'] as num?)?.toInt() ?? 0,
+        isVideo: (j['isVideo'] as bool?) ?? false,
+        width: (j['w'] as num?)?.toInt() ?? 0,
+        height: (j['h'] as num?)?.toInt() ?? 0,
+      );
+
+  /// 本地访问地址（LocalSchemeHandler 服务，图片组件零改动）。
+  String get url => 'quanzi://media/$ref';
+
+  String get sizeText {
+    final mb = sizeBytes / (1024 * 1024);
+    if (mb >= 1) return '${mb.toStringAsFixed(1)}MB';
+    return '${(sizeBytes / 1024).round()}KB';
+  }
+}
+
+/// 是否运行在带本地桥的壳里（单机能力可用）。
+bool get localBridgeAvailable => impl.available;
+
+/// 原生文件面板多选图片/视频，拷贝进本地媒体目录后返回引用。
+/// 用户取消返回空列表。
+Future<List<LocalMediaRef>> pickMediaLocal(
+        {bool allowVideo = true, int maxCount = 9}) =>
+    impl.pickMediaLocal(allowVideo: allowVideo, maxCount: maxCount);
+
+/// 读取本地媒体字节（发件箱补传云端用）。失败返回 null。
+Future<List<int>?> readLocalMedia(String ref) => impl.readLocalMedia(ref);
+
+/// 保存本机笔记 JSON（壳原子落盘）。失败 false。
+Future<bool> saveNotesJson(String json) => impl.saveNotesJson(json);
+
+/// 读取本机笔记 JSON（无内容返回空串）。
+Future<String> readNotesJson() => impl.readNotesJson();
+
+/// 发件箱队列 JSON 读写（壳原子落盘 outbox.json）。
+Future<bool> saveOutboxJson(String json) => impl.saveOutboxJson(json);
+
+Future<String> readOutboxJson() => impl.readOutboxJson();
+
+/// 删除本地媒体文件。
+Future<void> deleteLocalMedia(String ref) => impl.deleteLocalMedia(ref);
+
+/// 字节直接落盘进本机媒体目录（如文字成图生成的 PNG）。
+/// 返回引用；失败 null。
+Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) =>
+    impl.importMediaBytes(bytes, name);
+
+/// 当前网络是否可用（桥探测）。
+Future<bool> netOnline() => impl.netOnline();
+
+/// 网络可用性变化事件（壳推送 qz-net；浏览器端为空流）。
+Stream<bool> netChangeStream() => impl.netChangeStream();
