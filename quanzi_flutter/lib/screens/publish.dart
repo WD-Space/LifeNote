@@ -65,7 +65,8 @@ class _PublishState extends State<Publish> {
 
   bool get _editing => widget.edit != null;
 
-  int get _maxCount => 9;
+  /// 本地是主存储：壳内放宽到 30 个；浏览器走云端上传仍限 9。
+  int get _maxCount => lb.localBridgeAvailable ? 30 : 9;
 
   /// 仅用于提交按钮的视觉强弱提示；点击仍走 _submit 内部校验并给 toast。
   bool get _canSubmit =>

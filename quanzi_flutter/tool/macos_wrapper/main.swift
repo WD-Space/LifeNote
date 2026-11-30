@@ -27,6 +27,8 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         // 单机媒体：quanzi://media/<ref> 直读本地磁盘，图片/视频组件零改动。
+        // 注意：壳默认加载 https 线上地址，页面以 https 源跑，fetch quanzi://
+        // 属跨源——必须带 Access-Control-Allow-Origin，否则图片回显全被浏览器拦。
         if url.host == "media" {
             let name = url.lastPathComponent
             // 只允许纯文件名，防路径穿越。
@@ -35,13 +37,48 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
                 urlSchemeTask.didFailWithError(Self.error(404))
                 return
             }
+            let cors = ["Access-Control-Allow-Origin": "*"]
+            let mime = Self.mimeType(for: (name as NSString).pathExtension)
+
+            // Range 请求（视频 seek）：返回 206 + Content-Range。
+            if let range = urlSchemeTask.request.value(forHTTPHeaderField: "Range"),
+               range.hasPrefix("bytes=") {
+                let spec = range.dropFirst("bytes=".count)
+                let parts = spec.split(separator: "-")
+                var start = 0
+                var end = data.count - 1
+                if let s = parts.first, let v = Int(s) { start = v }
+                if parts.count > 1, let v = Int(parts[1]) { end = min(v, data.count - 1) }
+                guard start >= 0, start <= end, end >= 0 else {
+                    let resp = HTTPURLResponse(url: url, statusCode: 416,
+                                               httpVersion: "HTTP/1.1", headerFields: cors)!
+                    urlSchemeTask.didReceive(resp)
+                    urlSchemeTask.didFinish()
+                    return
+                }
+                let slice = data.subdata(in: start..<(end + 1))
+                var headers = cors
+                headers["Content-Type"] = mime
+                headers["Content-Length"] = String(slice.count)
+                headers["Content-Range"] = "bytes \(start)-\(end)/\(data.count)"
+                headers["Accept-Ranges"] = "bytes"
+                headers["Cache-Control"] = "no-store"
+                let resp = HTTPURLResponse(url: url, statusCode: 206,
+                                           httpVersion: "HTTP/1.1", headerFields: headers)!
+                urlSchemeTask.didReceive(resp)
+                urlSchemeTask.didReceive(slice)
+                urlSchemeTask.didFinish()
+                return
+            }
+
+            var headers = cors
+            headers["Content-Type"] = mime
+            headers["Content-Length"] = String(data.count)
+            headers["Accept-Ranges"] = "bytes"
+            headers["Cache-Control"] = "no-store"
             let response = HTTPURLResponse(
                 url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                headerFields: [
-                    "Content-Type": Self.mimeType(for: (name as NSString).pathExtension),
-                    "Cache-Control": "no-store"
-                ]
-            )!
+                headerFields: headers)!
             urlSchemeTask.didReceive(response)
             urlSchemeTask.didReceive(data)
             urlSchemeTask.didFinish()

@@ -211,6 +211,13 @@ def collect() -> list[dict]:
         'quanziBridge' not in mac_shell,
         "macOS 壳缺本地桥 quanziBridge，单机模式失效",
     ))
+    # quanzi://media 响应必须带 CORS 头：壳默认加载 https 页面，
+    # fetch quanzi:// 属跨源，缺 Access-Control-Allow-Origin 图片全回显失败
+    out.append(rule(
+        "mac_shell_media_no_cors",
+        "Access-Control-Allow-Origin" not in mac_shell,
+        "macOS 壳 quanzi://media 响应缺 CORS 头，https 页面 fetch 本地媒体被浏览器拦截",
+    ))
     # 媒体选择空结果不许静默
     out.append(rule(
         "pick_media_silent_null",
