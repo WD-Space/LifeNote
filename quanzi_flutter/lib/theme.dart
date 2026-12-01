@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_state.dart';
 import 'models.dart';
+import 'widgets/local_image.dart';
 
 // —— 品牌色 ——
 const Color kBrand = Color(0xFFFF6B35);
@@ -1051,8 +1052,12 @@ class QStateView extends StatelessWidget {
   }
 }
 
-/// 网络图片：加载骨架占位 → 淡入 → 失败回退（渐变 / 自定义）。
-class QAsyncImage extends StatelessWidget {
+/// 图片：加载骨架占位 → 淡入 → 失败回退（渐变 / 自定义）。
+///
+/// 网络图走 Image.network；`quanzi://media/` 本机图走 JS 桥读字节 +
+/// Image.memory——Flutter Web(CanvasKit) 的 JS 层 fetch 无法加载自定义 scheme，
+/// 必须绕开（CORS 头也救不了）。所有调用点无需区分两种来源。
+class QAsyncImage extends StatefulWidget {
   final String url;
   final double? width;
   final double? height;
@@ -1079,16 +1084,94 @@ class QAsyncImage extends StatelessWidget {
   });
 
   @override
+  State<QAsyncImage> createState() => _QAsyncImageState();
+}
+
+class _QAsyncImageState extends State<QAsyncImage> {
+  Uint8List? _localBytes;
+  bool _localFailed = false;
+
+  bool get _isLocal => isLocalMediaUrl(widget.url);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLocal();
+  }
+
+  @override
+  void didUpdateWidget(covariant QAsyncImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _localBytes = null;
+      _localFailed = false;
+      _loadLocal();
+    }
+  }
+
+  Future<void> _loadLocal() async {
+    if (!_isLocal) return;
+    final bytes = await localMediaBytes(widget.url);
+    if (!mounted) return;
+    setState(() {
+      _localBytes = bytes;
+      _localFailed = bytes == null;
+    });
+  }
+
+  Widget _error(BuildContext context, Object? error, StackTrace? stack) {
+    return widget.fallback ??
+        Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: const BoxDecoration(gradient: kBrandGradient),
+        );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // 本地图：桥字节未就绪时占位，失败回退，成功走 Image.memory。
+    if (_isLocal) {
+      if (_localFailed) {
+        return ClipRRect(
+          borderRadius: widget.borderRadius,
+          child: _error(context, null, null),
+        );
+      }
+      final bytes = _localBytes;
+      if (bytes == null) {
+        return ClipRRect(
+          borderRadius: widget.borderRadius,
+          child: QSkeleton(
+            width: widget.width ?? double.infinity,
+            height: widget.height ?? widget.skeletonHeight ?? 0,
+            radius: 0,
+          ),
+        );
+      }
+      return ClipRRect(
+        borderRadius: widget.borderRadius,
+        child: Image.memory(
+          bytes,
+          width: widget.width,
+          height: widget.height,
+          fit: widget.fit,
+          gaplessPlayback: true,
+          errorBuilder: _error,
+        ),
+      );
+    }
+
+    // 网络图：原逻辑不变。
     return ClipRRect(
-      borderRadius: borderRadius,
+      borderRadius: widget.borderRadius,
       child: Image.network(
-        url,
-        width: width,
-        height: height,
-        fit: fit,
-        cacheWidth: cacheWidth,
-        cacheHeight: cacheHeight,
+        widget.url,
+        width: widget.width,
+        height: widget.height,
+        fit: widget.fit,
+        cacheWidth: widget.cacheWidth,
+        cacheHeight: widget.cacheHeight,
         gaplessPlayback: true,
         frameBuilder: (context, child, frame, wasSynchronous) {
           if (wasSynchronous) return child;
@@ -1098,25 +1181,19 @@ class QAsyncImage extends StatelessWidget {
             child: frame == null
                 ? QSkeleton(
                     key: const ValueKey('q_skeleton'),
-                    width: width ?? double.infinity,
-                    height: height ?? skeletonHeight ?? 0,
+                    width: widget.width ?? double.infinity,
+                    height: widget.height ?? widget.skeletonHeight ?? 0,
                     radius: 0,
                   )
                 : SizedBox(
                     key: const ValueKey('q_image'),
-                    width: width,
-                    height: height,
+                    width: widget.width,
+                    height: widget.height,
                     child: child,
                   ),
           );
         },
-        errorBuilder: (context, error, stack) =>
-            fallback ??
-            Container(
-              width: width,
-              height: height,
-              decoration: const BoxDecoration(gradient: kBrandGradient),
-            ),
+        errorBuilder: _error,
       ),
     );
   }
