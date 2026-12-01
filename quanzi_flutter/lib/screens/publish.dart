@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../widgets/ai_write_panel.dart';
 import '../widgets/q_dialog.dart';
 import '../widgets/text_card_canvas.dart';
+import '../widgets/video_frame.dart';
 
 /// 发布页：标题/正文、媒体（图片 + 视频）、网站地址，以及发布成功弹层。
 /// 两种类型：生活（图文 + 视频混排）/ 网站（Agent 应用）。
@@ -36,6 +37,61 @@ class _RemoteMedia {
   bool get isVideo => Note.pathIsVideo(path);
 }
 
+/// 媒体来源：云端已存在 / 本机文件（壳）/ 内存字节（Web 选图、文字成图）。
+enum _MediaOrigin { remote, local, bytes }
+
+/// 统一媒体项：三种来源共用一个有序列表，支持拖拽排序、统一预览与封面覆盖。
+/// 封面字节 coverBytes 非空时，格子与右侧手机预览都优先显示它。
+class _MediaItem {
+  final _MediaOrigin origin;
+  final _RemoteMedia? remote;
+  final lb.LocalMediaRef? local;
+  final MediaPick? bytes;
+
+  /// 视频封面（抽帧 / 从图片选定），发布时上传或落盘后写 coverPath / coverRef。
+  List<int>? coverBytes;
+
+  _MediaItem._({
+    required this.origin,
+    this.remote,
+    this.local,
+    this.bytes,
+  });
+
+  factory _MediaItem.fromRemote(_RemoteMedia m) =>
+      _MediaItem._(origin: _MediaOrigin.remote, remote: m);
+  factory _MediaItem.fromLocal(lb.LocalMediaRef m) =>
+      _MediaItem._(origin: _MediaOrigin.local, local: m);
+  factory _MediaItem.fromBytes(MediaPick m) =>
+      _MediaItem._(origin: _MediaOrigin.bytes, bytes: m);
+
+  bool get isVideo => switch (origin) {
+        _MediaOrigin.remote => remote!.isVideo,
+        _MediaOrigin.local => local!.isVideo,
+        _MediaOrigin.bytes => bytes!.isVideo,
+      };
+
+  String get sizeText => switch (origin) {
+        _MediaOrigin.local => local!.sizeText,
+        _MediaOrigin.bytes => bytes!.sizeText,
+        _MediaOrigin.remote => '',
+      };
+
+  /// 统一预览：字节走 Image.memory，本机/云端走 QAsyncImage（含本地图字节兜底）。
+  Widget preview({required BoxFit fit, Widget? fallback}) {
+    final fb = fallback ?? const SizedBox.expand();
+    return switch (origin) {
+      _MediaOrigin.bytes => Image.memory(
+          Uint8List.fromList(bytes!.bytes),
+          fit: fit,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => fb),
+      _MediaOrigin.local => QAsyncImage(local!.url, fit: fit, fallback: fb),
+      _MediaOrigin.remote => QAsyncImage(remote!.url, fit: fit, fallback: fb),
+    };
+  }
+}
+
 class _PublishState extends State<Publish> {
   final _titleCtl = TextEditingController();
   final _bodyCtl = TextEditingController();
@@ -48,17 +104,20 @@ class _PublishState extends State<Publish> {
   /// 上传进度提示（如「正在上传 2/3」），null 时显示正常按钮文案
   String? _uploading;
 
-  /// 新选择的本地媒体（Web 端经云存储上传）
-  final List<MediaPick> _media = [];
+  /// 统一有序媒体列表（三种来源混合，顺序即发布顺序 / 封面优先级）。
+  final List<_MediaItem> _items = [];
 
-  /// 壳内本地导入的媒体（单机模式：文件已落本机磁盘）
-  final List<lb.LocalMediaRef> _localMedia = [];
+  /// 媒体区视图：false=一行横滑（默认，小红书移动端式）/ true=平铺宫格。
+  bool _gridMode = false;
+
+  /// 平铺宫格的滚动条控制器（thumbVisibility 必须有显式 controller）。
+  final ScrollController _gridScrollCtl = ScrollController();
+
+  /// 视频抽帧缓存（按媒体项缓存，拖拽排序后仍对应同一视频）。
+  final Map<_MediaItem, List<List<int>>> _frameCache = {};
 
   /// 可见范围：discover 发布到广场 / local 仅本机（仅壳内可选）
   String _scope = 'discover';
-
-  /// 编辑模式下已存在的云端媒体
-  final List<_RemoteMedia> _remote = [];
 
   static const int _imgMaxBytes = 10 * 1024 * 1024;
   static const int _videoMaxBytes = 30 * 1024 * 1024;
@@ -93,14 +152,18 @@ class _PublishState extends State<Publish> {
     _urlCtl.addListener(_onDraftChanged);
     final e = widget.edit;
     if (e != null) {
-      // 历史数据里 video / image_text 现在统一归入「生活」
-      _kind = e.kind == 'app' ? 'app' : 'image_text';
+      // 四入口与底层 kind 对应：视频 / 图文 / 网站；历史 text 归图文。
+      _kind = e.kind == 'app'
+          ? 'app'
+          : (e.kind == 'video' ? 'video' : 'image_text');
       _titleCtl.text = e.title;
       _bodyCtl.text = e.content;
       _urlCtl.text = e.url ?? '';
       for (var i = 0; i < e.mediaPaths.length; i++) {
         final url = i < e.mediaUrls.length ? e.mediaUrls[i] : '';
-        if (url.isNotEmpty) _remote.add(_RemoteMedia(e.mediaPaths[i], url));
+        if (url.isNotEmpty) {
+          _items.add(_MediaItem.fromRemote(_RemoteMedia(e.mediaPaths[i], url)));
+        }
       }
     } else if (widget.initialKind == 'app') {
       _kind = 'app';
@@ -114,6 +177,8 @@ class _PublishState extends State<Publish> {
         _scope = 'discover';
       }
     }
+    // 编辑已有视频时预抽帧，封面卡片打开即有候选。
+    _ensureFrames();
   }
 
   void _onDraftChanged() {
@@ -128,6 +193,7 @@ class _PublishState extends State<Publish> {
     _titleCtl.dispose();
     _bodyCtl.dispose();
     _urlCtl.dispose();
+    _gridScrollCtl.dispose();
     super.dispose();
   }
 
@@ -238,7 +304,7 @@ class _PublishState extends State<Publish> {
     appState.showToast('已撤销');
   }
 
-  int get _mediaCount => _media.length + _remote.length + _localMedia.length;
+  int get _mediaCount => _items.length;
 
   Future<void> _pickMedia() async {
     if (_mediaCount >= _maxCount) {
@@ -250,7 +316,10 @@ class _PublishState extends State<Publish> {
       // 壳内：原生文件面板，直接落本机磁盘（单机模式）。
       final refs = await lb.pickMediaLocal(allowVideo: true, maxCount: remaining);
       if (refs.isEmpty) return; // 用户取消不算错
-      setState(() => _localMedia.addAll(refs));
+      final added = _filterByKind(refs.map(_MediaItem.fromLocal).toList());
+      if (added.isEmpty) return;
+      setState(() => _items.addAll(added));
+      _ensureFrames(); // 视频抽帧 → 设置封面卡片立即可用
       // 原生面板选了多少 App 控制不了：贴着上限说明多半被截断，明确告知
       if (refs.length >= remaining) {
         appState.showToast('单次最多添加 $remaining 个，超出部分未导入');
@@ -262,7 +331,13 @@ class _PublishState extends State<Publish> {
       appState.showToast('没有选择文件，或当前环境不支持选图');
       return;
     }
+    var ignored = 0;
     for (final m in list) {
+      if ((_kind == 'video' && !m.isVideo) ||
+          (_kind == 'image_text' && m.isVideo)) {
+        ignored++;
+        continue;
+      }
       if (m.isVideo && m.sizeBytes > _videoMaxBytes) {
         appState.showToast('视频请控制在 30MB 以内（${m.name} ${m.sizeText}）');
         continue;
@@ -271,9 +346,49 @@ class _PublishState extends State<Publish> {
         appState.showToast('图片请控制在 10MB 以内（${m.name} ${m.sizeText}）');
         continue;
       }
-      _media.add(m);
+      _items.add(_MediaItem.fromBytes(m));
+    }
+    if (ignored > 0) {
+      appState.showToast(_kind == 'video'
+          ? '已忽略 $ignored 个图片，上传视频只支持视频'
+          : '已忽略 $ignored 个视频，上传图文只支持图片');
     }
     if (mounted) setState(() {});
+    _ensureFrames();
+  }
+
+  /// 入口分开：上传视频只留视频、上传图文只留图片（小红书式）。
+  /// 网站入口仍可混排，写长文走文字成图。
+  List<_MediaItem> _filterByKind(List<_MediaItem> incoming) {
+    if (_kind == 'video') {
+      final kept = incoming.where((e) => e.isVideo).toList();
+      if (kept.length != incoming.length) {
+        appState.showToast('上传视频只支持视频，已忽略 ${incoming.length - kept.length} 个图片');
+      }
+      return kept;
+    }
+    if (_kind == 'image_text') {
+      final kept = incoming.where((e) => !e.isVideo).toList();
+      if (kept.length != incoming.length) {
+        appState.showToast('上传图文只支持图片，已忽略 ${incoming.length - kept.length} 个视频');
+      }
+      return kept;
+    }
+    return incoming;
+  }
+
+  /// 横滑模式：拖拽换位置（改变发布顺序与封面优先级）。
+  void _reorderMedia(int oldIndex, int newIndex) {
+    setState(() {
+      final item = _items.removeAt(oldIndex);
+      _items.insert(newIndex > _items.length ? _items.length : newIndex, item);
+    });
+  }
+
+  /// 删除指定媒体（同时清理挂在它上面的封面字节）。
+  void _removeMedia(int index) {
+    if (index < 0 || index >= _items.length) return;
+    setState(() => _items.removeAt(index));
   }
 
   /// 当前所有媒体里第一张「图片」作为封面（纯视频时无封面，由卡片走视频样式）。
@@ -320,30 +435,52 @@ class _PublishState extends State<Publish> {
       final content = _bodyCtl.text.trim();
       final url = _urlCtl.text.trim();
 
-      // —— 先把新选的媒体逐个上传 ——
-      final uploaded = <String>[];
-      for (var i = 0; i < _media.length; i++) {
-        final m = _media[i];
-        setState(() => _uploading = '上传中 ${i + 1}/${_media.length}');
-        final path = await CloudRepo.uploadMedia(m.bytes, m.name, m.contentType);
-        if (path == null) {
-          setState(() => _uploading = null);
-          appState.showToast(
-              '第 ${i + 1} 个文件上传失败（${m.sizeText}），换个文件试试');
-          return;
+      // —— 按用户排好的顺序逐个上传新媒体 ——
+      final byteItems = _items.where((e) => e.origin == _MediaOrigin.bytes).length;
+      var uploadedCount = 0;
+      final allPaths = <String>[];
+      for (final item in _items) {
+        switch (item.origin) {
+          case _MediaOrigin.remote:
+            allPaths.add(item.remote!.path);
+          case _MediaOrigin.local:
+            allPaths.add(item.local!.url);
+          case _MediaOrigin.bytes:
+            uploadedCount++;
+            setState(() => _uploading = '上传中 $uploadedCount/$byteItems');
+            final m = item.bytes!;
+            final path = await CloudRepo.uploadMedia(m.bytes, m.name, m.contentType);
+            if (path == null) {
+              setState(() => _uploading = null);
+              appState.showToast(
+                  '第 $uploadedCount 个文件上传失败（${m.sizeText}），换个文件试试');
+              return;
+            }
+            allPaths.add(path);
         }
-        uploaded.add(path);
       }
       setState(() => _uploading = null);
 
-      final remotePaths = _remote.map((e) => e.path).toList();
-      final allPaths = <String>[...remotePaths, ...uploaded];
-      final cover = _pickCover(allPaths);
+      String? cover = _pickCover(allPaths);
+      // 用户指定的视频封面优先于「第一张图片」
+      List<int>? chosenCover;
+      for (final item in _items) {
+        if (item.coverBytes != null) {
+          chosenCover = item.coverBytes;
+          break;
+        }
+      }
+      if (chosenCover != null) {
+        final p = await CloudRepo.uploadMedia(chosenCover, 'cover.jpg', 'image/jpeg');
+        if (p != null) cover = p;
+      }
 
-      // 生活里图片/视频混排即可：纯视频内容仍落 video，便于卡片走视频样式。
+      // 入口决定默认类型：上传视频→video；图文/写长文→image_text；
+      // 老逻辑兜底（纯视频仍落 video，便于卡片走视频样式）。
       final kind = _kind == 'app'
           ? 'app'
-          : (allPaths.isNotEmpty && allPaths.every(Note.pathIsVideo)
+          : (_kind == 'video' ||
+                  (allPaths.isNotEmpty && allPaths.every(Note.pathIsVideo))
               ? 'video'
               : 'image_text');
 
@@ -395,20 +532,32 @@ class _PublishState extends State<Publish> {
     setState(() => _submitting = true);
     try {
       final now = DateTime.now();
-      // 字节态媒体（如文字成图 PNG）先落盘成本机引用
-      for (final m in List<MediaPick>.from(_media)) {
-        final ref = await lb.importMediaBytes(m.bytes, m.name);
-        if (ref != null) {
-          _localMedia.add(ref);
-          _media.remove(m);
+      // 字节态媒体（文字成图 / Web 选图）先落盘，保持用户排好的顺序
+      final localRefs = <lb.LocalMediaRef>[];
+      for (final item in _items) {
+        if (item.origin == _MediaOrigin.local) {
+          localRefs.add(item.local!);
+        } else if (item.origin == _MediaOrigin.bytes) {
+          final m = item.bytes!;
+          final ref = await lb.importMediaBytes(m.bytes, m.name);
+          if (ref != null) localRefs.add(ref);
         }
       }
       final kind = _kind == 'app'
           ? 'app'
-          : (_localMedia.isNotEmpty && _localMedia.every((m) => m.isVideo)
+          : (_kind == 'video' ||
+                  (localRefs.isNotEmpty && localRefs.every((m) => m.isVideo))
               ? 'video'
               : 'image_text');
-      final cover = _pickLocalCover();
+      // 用户指定的封面优先，落盘后记录 ref
+      lb.LocalMediaRef? cover = _pickRefCover(localRefs);
+      for (final item in _items) {
+        if (item.coverBytes != null) {
+          final ref = await lb.importMediaBytes(item.coverBytes!, 'cover.jpg');
+          if (ref != null) cover = ref;
+          break;
+        }
+      }
       final note = LocalNote(
         id: LocalNoteStore.newId(now),
         kind: kind,
@@ -418,7 +567,7 @@ class _PublishState extends State<Publish> {
         createdAt: now,
         scope: _scope == 'discover' ? 'discover' : 'local',
         status: 'local',
-        media: _localMedia
+        media: localRefs
             .map((m) => LocalMedia(
                 ref: m.ref,
                 name: m.name,
@@ -452,8 +601,8 @@ class _PublishState extends State<Publish> {
     }
   }
 
-  lb.LocalMediaRef? _pickLocalCover() {
-    for (final m in _localMedia) {
+  lb.LocalMediaRef? _pickRefCover(List<lb.LocalMediaRef> refs) {
+    for (final m in refs) {
       if (!m.isVideo) return m;
     }
     return null;
@@ -595,13 +744,19 @@ class _PublishState extends State<Publish> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // —— 类型选择：生活（图文 + 视频）/ 网站 ——
-              Row(
+              // —— 发布入口：小红书式分开「上传视频 / 上传图文 / 写长文 / 网站」——
+              // 仅本机 / 发布到广场的单机选择原样保留在下一行。
+              Wrap(
+                spacing: kSpace2,
+                runSpacing: kSpace2,
                 children: [
-                  _kindChip('生活', Icons.auto_awesome_mosaic_outlined,
+                  _kindChip('上传视频', Icons.video_library_outlined,
+                      on: _kind == 'video', onTap: () => _setKind('video')),
+                  _kindChip('上传图文', Icons.auto_awesome_mosaic_outlined,
                       on: _kind == 'image_text',
                       onTap: () => _setKind('image_text')),
-                  const SizedBox(width: kSpace2),
+                  _kindChip('写长文', Icons.notes_rounded,
+                      on: _kind == 'text', onTap: () => _setKind('text')),
                   _kindChip('网站', Icons.public,
                       on: _kind == 'app', onTap: () => _setKind('app')),
                 ],
@@ -627,7 +782,12 @@ class _PublishState extends State<Publish> {
                           fontSize: kFontXs, color: kSub, height: 1.5)),
                 ),
               ],
+              // 媒体区前置（小红书移动端式）：先选图 → 再写标题正文 → 话题紧随其后，
+              // 不再需要翻过一整片平铺网格才能找到标签入口。
               const SizedBox(height: kSpace3),
+              if (_kind == 'text') _textEntryCard() else _mediaSection(),
+              if (_kind == 'video') _videoCoverCard(),
+              const SizedBox(height: kSpace4),
               TextField(
                 controller: _titleCtl,
                 decoration: InputDecoration(
@@ -676,6 +836,36 @@ class _PublishState extends State<Publish> {
                     ),
                   ),
                 ),
+              // 话题紧贴正文（小红书式：文字和 # 标签在一起，不另起工具栏）
+              const SizedBox(height: kSpace2),
+              SizedBox(
+                height: 30,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    _topicChip('日常生活'),
+                    _topicChip('记录生活'),
+                    _topicChip('周末去哪儿'),
+                    _topicChip('好物分享'),
+                    _topicChip('随手拍'),
+                    const SizedBox(width: kSpace2),
+                    QPressable(
+                      onTap: _startCustomTopic,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: kBrandSoft,
+                          borderRadius: BorderRadius.circular(kRadiusLg),
+                        ),
+                        child: const Text('# 自定义',
+                            style: TextStyle(
+                                fontSize: kFontXs, color: kBrand)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               // —— 网站：地址输入 ——
               if (_kind == 'app') ...[
                 const SizedBox(height: kSpace3),
@@ -702,15 +892,12 @@ class _PublishState extends State<Publish> {
                 ),
               ],
               const SizedBox(height: kSpace4),
-              _mediaSection(),
-              const SizedBox(height: kSpace4),
               Container(height: 1, color: kLine),
-              const SizedBox(height: kSpace4),
+              const SizedBox(height: kSpace3),
               Wrap(
                 spacing: kSpace4,
                 runSpacing: kSpace3,
                 children: [
-                  _option(Icons.tag_rounded, '添加话题'),
                   _option(Icons.location_on_outlined, '你在哪里'),
                   _option(Icons.alternate_email_rounded, '@ 好友'),
                   QPressable(
@@ -789,7 +976,7 @@ class _PublishState extends State<Publish> {
   Widget _desktopPreview() {
     final title = _titleCtl.text.trim();
     final body = _bodyCtl.text.trim();
-    final isVideo = _localMedia.isNotEmpty && _localMedia.first.isVideo;
+    final isVideo = _items.isNotEmpty && _items.first.isVideo;
     final cover = _firstCover();
     return Container(
       color: kBg,
@@ -899,26 +1086,197 @@ class _PublishState extends State<Publish> {
     );
   }
 
-  /// 预览封面：已选媒体里的第一张图（字节/本机/云端三种来源统一成 Widget）。
+  /// 预览封面：用户指定封面 > 第一张图片（三种来源统一成 Widget）。
   Widget? _firstCover() {
-    if (_media.isNotEmpty && !_media.first.isVideo) {
-      return Image.memory(Uint8List.fromList(_media.first.bytes),
-          fit: BoxFit.cover);
+    for (final item in _items) {
+      final c = item.coverBytes;
+      if (c != null) {
+        return Image.memory(Uint8List.fromList(c), fit: BoxFit.cover);
+      }
     }
-    if (_localMedia.isNotEmpty && !_localMedia.first.isVideo) {
-      return QAsyncImage(_localMedia.first.url, fit: BoxFit.cover);
-    }
-    if (_remote.isNotEmpty && !_remote.first.isVideo) {
-      return QAsyncImage(_remote.first.url, fit: BoxFit.cover);
+    for (final item in _items) {
+      if (!item.isVideo) return item.preview(fit: BoxFit.cover);
     }
     return null;
   }
 
-  /// 媒体区：所有类型都可上传图片 / 视频。
-  /// 网站类型的媒体是「介绍素材」，第一张图片同时作为推荐流封面。
+  /// 写长文入口：文字 → 模板卡片（对齐小红书「写长文 / 文字配图」）。
+  Widget _textEntryCard() => QPressable(
+        onTap: _textToImage,
+        child: Container(
+          height: 120,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: kBrandSoft,
+            borderRadius: BorderRadius.circular(kRadiusMd),
+            border: Border.all(color: kBrand.withValues(alpha: 0.24)),
+          ),
+          alignment: Alignment.center,
+          child: const Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.text_fields_rounded, color: kBrand, size: 28),
+              SizedBox(height: kSpace2),
+              Text('写文字，生成图片卡片',
+                  style: TextStyle(
+                      color: kBrand,
+                      fontSize: kFontSm,
+                      fontWeight: FontWeight.bold)),
+              SizedBox(height: kSpace1),
+              Text('在下方输入文字，点这里选模板生成',
+                  style: TextStyle(color: kSub, fontSize: kFontXs)),
+            ],
+          ),
+        ),
+      );
+
+  /// 壳内异步抽帧，供「设置封面」卡片直接横滑选择。
+  Future<void> _ensureFrames() async {
+    for (final item in List<_MediaItem>.from(_items)) {
+      if (!item.isVideo || _frameCache.containsKey(item)) continue;
+      List<List<int>> frames = const [];
+      if (item.origin == _MediaOrigin.local && lb.localBridgeAvailable) {
+        // 壳内：原生 AVFoundation 抽帧（可解 quanzi:// 视频）
+        frames = await lb.videoFrames(item.local!.ref, count: 6);
+      } else if (item.origin == _MediaOrigin.bytes) {
+        // 浏览器：blob: URL 同源，canvas 抽帧不 taint
+        frames = await extractVideoFrames(
+            Uint8List.fromList(item.bytes!.bytes), count: 6);
+      }
+      if (frames.isEmpty || !mounted) return;
+      setState(() => _frameCache[item] = frames);
+    }
+  }
+
+  /// 视频封面卡片（小红书「设置封面」式）：默认第一帧 + 均匀抽帧横滑 + 一键生成。
+  Widget _videoCoverCard() {
+    final idx = _items.indexWhere((e) => e.isVideo);
+    if (idx < 0) return const SizedBox.shrink();
+    final item = _items[idx];
+    final frames = _frameCache[item] ?? const <List<int>>[];
+    final cover = item.coverBytes;
+    return Container(
+      margin: const EdgeInsets.only(top: kSpace3),
+      padding: const EdgeInsets.all(kSpace3),
+      decoration: BoxDecoration(
+        color: kBg,
+        borderRadius: BorderRadius.circular(kRadiusMd),
+        border: Border.all(color: kLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('设置封面',
+                  style: TextStyle(
+                      fontSize: kFontBody,
+                      fontWeight: FontWeight.bold,
+                      color: kText)),
+              const SizedBox(width: kSpace2),
+              const Expanded(
+                child: Text('默认取第一帧 · 好封面更容易被点开',
+                    style: TextStyle(fontSize: kFontXs, color: kSub)),
+              ),
+              QPressable(
+                onTap: () => _openCoverPicker(idx),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: kSpace3, vertical: kSpace1),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(kRadiusLg),
+                    border: Border.all(color: kBrand),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.auto_awesome_rounded, size: 13, color: kBrand),
+                      SizedBox(width: 3),
+                      Text('一键生成',
+                          style: TextStyle(
+                              fontSize: kFontXs,
+                              color: kBrand,
+                              fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: kSpace3),
+          SizedBox(
+            height: 78,
+            child: frames.isEmpty
+                ? Center(
+                    child: Text(
+                      item.origin == _MediaOrigin.remote
+                          ? '云端视频：点「一键生成」从已选图片挑一张封面'
+                          : '正在提取视频帧…',
+                      style: const TextStyle(fontSize: kFontXs, color: kSub),
+                    ),
+                  )
+                : ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: frames.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: kSpace2),
+                    itemBuilder: (ctx, i) {
+                      final f = frames[i];
+                      final on = cover != null && identical(cover, f);
+                      return QPressable(
+                        onTap: () => setState(() => item.coverBytes = f),
+                        child: Container(
+                          width: 104,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(kRadiusXs),
+                            border: Border.all(
+                                color: on ? kBrand : kLine, width: on ? 2 : 1),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.memory(Uint8List.fromList(f),
+                                  fit: BoxFit.cover),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  color: Colors.black54,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 2),
+                                  child: Text('帧 ${i + 1}',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: kFontBadge)),
+                                ),
+                              ),
+                              if (on)
+                                const Positioned(
+                                  right: 2,
+                                  top: 2,
+                                  child: Icon(Icons.check_circle,
+                                      color: kBrand, size: 16),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 媒体区：默认一行横滑（小红书移动端发布页式），可切平铺宫格。
+  /// 横滑模式支持长按拖拽换位置；序号角标即发布顺序与封面优先级。
   Widget _mediaSection() {
     final isApp = _kind == 'app';
-    final empty = _mediaCount == 0;
+    final empty = _items.isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -934,228 +1292,254 @@ class _PublishState extends State<Publish> {
               isApp ? '可选' : '可选 · $_mediaCount/$_maxCount',
               style: const TextStyle(fontSize: kFontXs, color: kSub),
             ),
+            const Spacer(),
+            if (!empty)
+              QPressable(
+                onTap: () => setState(() => _gridMode = !_gridMode),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: kSpace2, vertical: kSpace1),
+                  decoration: BoxDecoration(
+                    color: kField,
+                    borderRadius: BorderRadius.circular(kRadiusLg),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                          _gridMode
+                              ? Icons.view_agenda_outlined
+                              : Icons.grid_view_rounded,
+                          size: 13,
+                          color: kSub),
+                      const SizedBox(width: 3),
+                      Text(_gridMode ? '横滑' : '平铺',
+                          style: const TextStyle(
+                              fontSize: kFontXs, color: kSub)),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
-        if (isApp)
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
-            child: Text(
-              '用截图或演示视频说明这个网站，第一张图片会成为封面',
-              style: TextStyle(fontSize: kFontXs, color: kSub, height: 1.5),
-            ),
-          )
-        else
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
-            child: Text(
-              '图片、视频可以一起发，第一张图片会成为封面',
-              style: TextStyle(fontSize: kFontXs, color: kSub, height: 1.5),
-            ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            isApp
+                ? '按顺序展示，第一张图片（或你指定的封面）会成为封面'
+                : (_kind == 'video'
+                    ? '可多选视频，长按拖动排序，下方单独设置封面'
+                    : '图片可多选，长按拖动排序，第一张成为封面'),
+            style: const TextStyle(fontSize: kFontXs, color: kSub, height: 1.5),
           ),
+        ),
         const SizedBox(height: kSpace3),
         if (empty)
           _addCellWide(isApp)
+        else if (_gridMode)
+          _mediaGrid()
         else
-          GridView.count(
-            crossAxisCount: 3,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: kSpace2,
-            crossAxisSpacing: kSpace2,
-            childAspectRatio: 1,
-            children: [
-              ..._remote.asMap().entries.map((e) => _remoteCell(e.value, e.key)),
-              ..._localMedia.asMap().entries.map((e) => _localCell(e.value, e.key)),
-              ..._media.asMap().entries.map((e) => _mediaCell(e.value, e.key)),
-              if (_mediaCount < _maxCount) _addCell(),
-            ],
-          ),
+          _mediaStrip(),
       ],
     );
   }
 
-  Widget _mediaCell(MediaPick m, int index) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(kRadiusXs),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (m.isVideo)
-            Container(
-              color: const Color(0xFF22222A),
-              alignment: Alignment.center,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.play_circle_fill_rounded,
-                      color: Colors.white, size: 32),
-                  const SizedBox(height: kSpace1),
-                  Text(m.sizeText,
-                      style: const TextStyle(color: Colors.white70, fontSize: kFontBadge)),
-                ],
-              ),
-            )
-          else
-            Image.memory(
-              Uint8List.fromList(m.bytes),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(
-                color: kBrandSoft,
-                alignment: Alignment.center,
-                child: const Icon(Icons.image, color: kBrand),
-              ),
-            ),
-          if (m.isVideo)
-            Positioned(
-              left: 4,
-              bottom: 4,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: kSpace1, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(kRadiusXs),
-                ),
-                child: const Text('视频',
-                    style: TextStyle(color: Colors.white, fontSize: kFontBadge)),
-              ),
-            ),
-          Positioned(
-            top: 2,
-            right: 2,
-            child: QPressable(
-              pressedScale: 0.85,
-              onTap: () => setState(() => _media.removeAt(index)),
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: const BoxDecoration(
-                    color: Colors.black54, shape: BoxShape.circle),
-                alignment: Alignment.center,
-                child: const Icon(Icons.close, size: 12, color: Colors.white),
-              ),
-            ),
-          ),
-        ],
+  /// 一行横滑：小红书移动端发布页式，序号角标 + 拖拽换位置。
+  Widget _mediaStrip() {
+    final count = _items.length + (_items.length < _maxCount ? 1 : 0);
+    return SizedBox(
+      height: 104,
+      child: ReorderableListView.builder(
+        scrollDirection: Axis.horizontal,
+        itemCount: count,
+        itemExtent: 104,
+        padding: const EdgeInsets.only(right: kSpace2),
+        onReorder: (oldIndex, newIndex) {
+          if (oldIndex >= _items.length) return; // 末尾的「添加」不参与排序
+          final target =
+              newIndex >= _items.length ? _items.length - 1 : newIndex;
+          _reorderMedia(oldIndex, target);
+        },
+        proxyDecorator: (child, index, animation) => Material(
+          color: Colors.transparent,
+          elevation: 6,
+          shadowColor: Colors.black26,
+          child: child,
+        ),
+        itemBuilder: (context, index) {
+          if (index == _items.length) {
+            return _addCell(key: const ValueKey('media_add'));
+          }
+          final item = _items[index];
+          return Padding(
+            key: ValueKey('media_${index}_${item.origin.name}'),
+            padding: const EdgeInsets.only(right: kSpace2),
+            child: _mediaTile(item, index),
+          );
+        },
       ),
     );
   }
 
-  /// 壳内本地导入的媒体：quanzi://media 直读磁盘预览。
-  Widget _localCell(lb.LocalMediaRef m, int index) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(kRadiusXs),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (m.isVideo)
-            Container(
-              color: const Color(0xFF22222A),
-              alignment: Alignment.center,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.play_circle_fill_rounded,
-                      color: Colors.white, size: 32),
-                  const SizedBox(height: kSpace1),
-                  Text(m.sizeText,
-                      style: const TextStyle(
-                          color: Colors.white70, fontSize: kFontBadge)),
-                ],
-              ),
-            )
-          else
-            Positioned.fill(
-              child: QAsyncImage(
-                m.url,
-                fit: BoxFit.cover,
-                fallback: Container(
-                  color: kBrandSoft,
-                  alignment: Alignment.center,
-                  child: const Icon(Icons.image, color: kBrand),
-                ),
-              ),
-            ),
-          if (m.isVideo)
-            Positioned(
-              left: 4,
-              bottom: 4,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: kSpace1, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(kRadiusXs),
-                ),
-                child: const Text('视频',
-                    style: TextStyle(color: Colors.white, fontSize: kFontBadge)),
-              ),
-            ),
-          Positioned(
-            top: 2,
-            right: 2,
-            child: QPressable(
-              pressedScale: 0.85,
-              onTap: () => setState(() => _localMedia.removeAt(index)),
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: const BoxDecoration(
-                    color: Colors.black54, shape: BoxShape.circle),
-                alignment: Alignment.center,
-                child: const Icon(Icons.close, size: 12, color: Colors.white),
-              ),
+  /// 平铺宫格：宽屏 6 列 / 窄屏 3~4 列，超出固定高度内部滚动。
+  Widget _mediaGrid() {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final cols = c.maxWidth >= 700 ? 6 : (c.maxWidth >= 480 ? 4 : 3);
+        final count = _items.length + (_items.length < _maxCount ? 1 : 0);
+        final rows = (count / cols).ceil();
+        final side = c.maxWidth / cols;
+        final height = (rows * side).clamp(96.0, 260.0);
+        return SizedBox(
+          height: height,
+          child: Scrollbar(
+            controller: _gridScrollCtl,
+            thumbVisibility: true,
+            child: GridView.count(
+              controller: _gridScrollCtl,
+              crossAxisCount: cols,
+              mainAxisSpacing: kSpace2,
+              crossAxisSpacing: kSpace2,
+              childAspectRatio: 1,
+              children: [
+                for (var i = 0; i < _items.length; i++) _mediaTile(_items[i], i),
+                if (_items.length < _maxCount) _addCell(),
+              ],
             ),
           ),
-        ],
+        );
+      },
+    );
+  }
+
+  /// 统一缩略图格子：序号角标 / 封面标记 / 视频播放与封面入口 / 删除。
+  Widget _mediaTile(_MediaItem item, int index) {
+    final chosen = item.coverBytes != null;
+    final placeholder = Container(
+      color: kField,
+      alignment: Alignment.center,
+      child: Icon(Icons.image_outlined, size: 20, color: kSub),
+    );
+    return SizedBox(
+      width: 96,
+      height: 96,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(kRadiusXs),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            chosen
+                ? Image.memory(Uint8List.fromList(item.coverBytes!),
+                    fit: BoxFit.cover, gaplessPlayback: true)
+                : item.preview(fit: BoxFit.cover, fallback: placeholder),
+            if (item.isVideo)
+              const Center(
+                child: Icon(Icons.play_circle_fill_rounded,
+                    color: Colors.white, size: 28),
+              ),
+            // 左上角序号（小红书式）
+            Positioned(
+              left: 0,
+              top: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius:
+                      BorderRadius.only(bottomRight: Radius.circular(kRadiusXs)),
+                ),
+                child: Text('${index + 1}',
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: kFontBadge)),
+              ),
+            ),
+            if (chosen)
+              Positioned(left: 4, bottom: 4, child: _miniTag('封面', kBrand)),
+            if (item.isVideo)
+              Positioned(
+                right: 4,
+                bottom: 4,
+                child: QPressable(
+                  onTap: () => _openCoverPicker(index),
+                  child: _miniTag(chosen ? '换封面' : '封面', Colors.white),
+                ),
+              ),
+            Positioned(
+              right: 2,
+              top: 2,
+              child: QPressable(
+                pressedScale: 0.85,
+                onTap: () => _removeMedia(index),
+                child: Container(
+                  width: 18,
+                  height: 18,
+                  decoration: const BoxDecoration(
+                      color: Colors.black54, shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child:
+                      const Icon(Icons.close, size: 12, color: Colors.white),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _remoteCell(_RemoteMedia m, int index) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(kRadiusXs),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (m.isVideo)
-            Container(
-              color: const Color(0xFF22222A),
-              alignment: Alignment.center,
-              child: const Icon(Icons.play_circle_fill_rounded,
-                  color: Colors.white, size: 30),
-            )
-          else
-            Positioned.fill(
-              child: QAsyncImage(
-                m.url,
-                fit: BoxFit.cover,
-                fallback: Container(
-                  color: kBrandSoft,
-                  alignment: Alignment.center,
-                  child: const Icon(Icons.image, color: kBrand),
-                ),
-              ),
-            ),
-          Positioned(
-            top: 2,
-            right: 2,
-            child: QPressable(
-              pressedScale: 0.85,
-              onTap: () => setState(() => _remote.removeAt(index)),
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: const BoxDecoration(
-                    color: Colors.black54, shape: BoxShape.circle),
-                alignment: Alignment.center,
-                child: const Icon(Icons.close, size: 12, color: Colors.white),
-              ),
-            ),
-          ),
-        ],
+  Widget _miniTag(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(kRadiusXs),
+        ),
+        child:
+            Text(text, style: TextStyle(color: color, fontSize: kFontBadge)),
+      );
+
+  /// 视频封面设置：壳内从视频均匀抽帧；也可从已选图片里挑一张。
+  Future<void> _openCoverPicker(int index) async {
+    if (index < 0 || index >= _items.length) return;
+    final item = _items[index];
+    if (!item.isVideo) return;
+
+    final frames = <_CoverChoice>[];
+    if (item.origin == _MediaOrigin.local && lb.localBridgeAvailable) {
+      final got = await lb.videoFrames(item.local!.ref, count: 6);
+      for (var i = 0; i < got.length; i++) {
+        frames.add(_CoverChoice('帧 ${i + 1}', got[i]));
+      }
+    }
+
+    final images = <_CoverChoice>[];
+    for (var i = 0; i < _items.length; i++) {
+      final other = _items[i];
+      if (other.isVideo || i == index) continue;
+      if (other.origin == _MediaOrigin.bytes) {
+        images.add(_CoverChoice('图片 ${i + 1}', other.bytes!.bytes));
+      } else if (other.origin == _MediaOrigin.local) {
+        final b = await lb.readLocalMedia(other.local!.ref);
+        if (b != null) images.add(_CoverChoice('图片 ${i + 1}', b));
+      }
+    }
+    if (!mounted) return;
+
+    final picked = await showModalBottomSheet<List<int>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusMd))),
+      builder: (ctx) => _CoverPickerSheet(
+        frames: frames,
+        images: images,
+        initial: item.coverBytes,
       ),
     );
+    if (picked != null && mounted) {
+      setState(() => item.coverBytes = picked);
+      appState.showToast('封面已设置');
+    }
   }
 
   /// 空状态：一条宽大的添加入口。
@@ -1188,8 +1572,9 @@ class _PublishState extends State<Publish> {
     );
   }
 
-  Widget _addCell() {
+  Widget _addCell({Key? key}) {
     return QPressable(
+      key: key,
       onTap: _pickMedia,
       child: Container(
         decoration: BoxDecoration(
@@ -1297,9 +1682,59 @@ class _PublishState extends State<Publish> {
       return;
     }
     final ts = DateTime.now().millisecondsSinceEpoch;
-    setState(() => _media.add(MediaPick(bytes, 'text_card_$ts.png', 'image/png')));
+    setState(() {
+      _items.add(
+          _MediaItem.fromBytes(MediaPick(bytes, 'text_card_$ts.png', 'image/png')));
+      // 生成卡片后回到图文流程，直接可以写标题发布
+      if (_kind == 'text') _kind = 'image_text';
+    });
     appState.showToast('已生成「${tpl.name}」图片卡片');
   }
+
+  /// 把话题插到正文光标处（小红书式：文字和 # 标签同屏编辑）。
+  void _insertHashtag(String tag) {
+    final ctl = _bodyCtl;
+    if (ctl.text.contains('#$tag')) {
+      appState.showToast('这个话题已经加过了');
+      return;
+    }
+    final sel = ctl.selection;
+    final start = sel.start.clamp(0, ctl.text.length);
+    final end = sel.end.clamp(start, ctl.text.length);
+    final insert = '#$tag ';
+    final next = ctl.text.replaceRange(start, end, insert);
+    ctl.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(
+          offset: (start + insert.length).clamp(0, next.length)),
+    );
+  }
+
+  /// 「# 自定义」：插入一个 #，光标停在后面直接输入自己的话题。
+  void _startCustomTopic() {
+    final ctl = _bodyCtl;
+    final sel = ctl.selection;
+    final start = sel.start.clamp(0, ctl.text.length);
+    final end = sel.end.clamp(start, ctl.text.length);
+    final next = ctl.text.replaceRange(start, end, '#');
+    ctl.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + 1),
+    );
+  }
+
+  Widget _topicChip(String tag) => QPressable(
+        onTap: () => _insertHashtag(tag),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: kField,
+            borderRadius: BorderRadius.circular(kRadiusLg),
+          ),
+          child: Text('#$tag',
+              style: const TextStyle(fontSize: kFontXs, color: kSub)),
+        ),
+      );
 
   Widget _option(IconData icon, String label) => Row(
         mainAxisSize: MainAxisSize.min,
@@ -1386,6 +1821,169 @@ class _TemplatePickerSheet extends StatelessWidget {
                   ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 封面候选（视频抽帧 / 已选图片 / 当前封面），字节直接用于预览与提交。
+class _CoverChoice {
+  final String label;
+  final List<int> bytes;
+  const _CoverChoice(this.label, this.bytes);
+}
+
+/// 视频封面选择弹层：小红书「设置封面」式——抽帧横滑 + 已选图片备选。
+class _CoverPickerSheet extends StatefulWidget {
+  final List<_CoverChoice> frames;
+  final List<_CoverChoice> images;
+  final List<int>? initial;
+
+  const _CoverPickerSheet({
+    required this.frames,
+    required this.images,
+    this.initial,
+  });
+
+  @override
+  State<_CoverPickerSheet> createState() => _CoverPickerSheetState();
+}
+
+class _CoverPickerSheetState extends State<_CoverPickerSheet> {
+  _CoverChoice? _selected;
+
+  bool _on(_CoverChoice c) =>
+      _selected != null && identical(_selected!.bytes, c.bytes);
+
+  @override
+  Widget build(BuildContext context) {
+    final frames = <_CoverChoice>[
+      if (widget.initial != null) _CoverChoice('当前封面', widget.initial!),
+      ...widget.frames,
+    ];
+    final hasAny = frames.isNotEmpty || widget.images.isNotEmpty;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(kSpace4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Text('设置视频封面',
+                    style: TextStyle(
+                        fontSize: kFontLg,
+                        fontWeight: FontWeight.bold,
+                        color: kText)),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 18, color: kSub),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: kSpace2),
+            if (!hasAny)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: kSpace5),
+                child: Center(
+                  child: Text('当前环境无法抽帧，也还没有其他图片可选',
+                      style: TextStyle(fontSize: kFontSm, color: kSub)),
+                ),
+              )
+            else ...[
+              if (frames.isNotEmpty) ...[
+                const Text('视频帧（均匀取 6 帧）',
+                    style: TextStyle(fontSize: kFontSm, color: kSub)),
+                const SizedBox(height: kSpace2),
+                SizedBox(
+                  height: 78,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: frames.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: kSpace2),
+                    itemBuilder: (ctx, i) => _choiceTile(frames[i]),
+                  ),
+                ),
+              ],
+              if (widget.images.isNotEmpty) ...[
+                const SizedBox(height: kSpace3),
+                const Text('从已选图片中挑一张',
+                    style: TextStyle(fontSize: kFontSm, color: kSub)),
+                const SizedBox(height: kSpace2),
+                SizedBox(
+                  height: 78,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: widget.images.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: kSpace2),
+                    itemBuilder: (ctx, i) => _choiceTile(widget.images[i]),
+                  ),
+                ),
+              ],
+            ],
+            const SizedBox(height: kSpace4),
+            Row(
+              children: [
+                Expanded(
+                  child: QDialogSecondaryButton('恢复默认',
+                      onTap: () => Navigator.pop(context)),
+                ),
+                const SizedBox(width: kSpace3),
+                Expanded(
+                  child: QDialogPrimaryButton(
+                    _selected == null ? '先选一张' : '使用这张',
+                    onTap: () {
+                      final picked = _selected;
+                      if (picked != null) Navigator.pop(context, picked.bytes);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _choiceTile(_CoverChoice c) {
+    final on = _on(c);
+    return QPressable(
+      onTap: () => setState(() => _selected = c),
+      child: Container(
+        width: 104,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(kRadiusXs),
+          border: Border.all(color: on ? kBrand : kLine, width: on ? 2 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.memory(Uint8List.fromList(c.bytes), fit: BoxFit.cover),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                color: Colors.black54,
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(c.label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: kFontBadge)),
+              ),
+            ),
+            if (on)
+              const Positioned(
+                right: 2,
+                top: 2,
+                child: Icon(Icons.check_circle, color: kBrand, size: 16),
+              ),
           ],
         ),
       ),

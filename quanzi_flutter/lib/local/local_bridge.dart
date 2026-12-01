@@ -61,6 +61,11 @@ Future<List<LocalMediaRef>> pickMediaLocal(
 /// 读取本地媒体字节（发件箱补传云端用）。失败返回 null。
 Future<List<int>?> readLocalMedia(String ref) => impl.readLocalMedia(ref);
 
+/// 从本地视频均匀抽 N 帧 JPEG 字节（发布页「设置封面」用）。
+/// 壳内走原生 AVFoundation；浏览器/测试环境返回空列表。
+Future<List<List<int>>> videoFrames(String ref, {int count = 6}) =>
+    impl.videoFrames(ref, count: count);
+
 /// 保存本机笔记 JSON（壳原子落盘）。失败 false。
 Future<bool> saveNotesJson(String json) => impl.saveNotesJson(json);
 

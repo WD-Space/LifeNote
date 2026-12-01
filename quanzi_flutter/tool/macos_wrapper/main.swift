@@ -4,6 +4,7 @@ import CryptoKit
 import Network
 import UniformTypeIdentifiers
 import ImageIO
+import AVFoundation
 
 /// 本地资源 scheme：把 site_publish 当成站点根目录，避开 file:// 的资源限制。
 /// 仅用于离线演示（QZ_LOCAL=1）；默认桌面壳加载线上正式域名，云登录才可用。
@@ -195,6 +196,8 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             deliver(id: id, result: Self.importMediaData(payload))
         case "readMediaBase64":
             deliver(id: id, result: readMediaBase64(payload))
+        case "videoFrames":
+            deliver(id: id, result: videoFrames(payload))
         case "saveNotes":
             deliver(id: id, result: saveNotes(payload))
         case "readNotes":
@@ -370,6 +373,48 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             "total": data.count,
             "eof": end >= data.count
         ]
+    }
+
+    // MARK: - 视频抽帧（发布页封面设置）
+
+    /// 从本地视频均匀抽 N 帧 JPEG base64（1~9 帧，缩略边 360px），供「设置封面」用。
+    /// 全部走原生 AVFoundation，绕开 WKWebView 无法解 quanzi:// 视频的限制。
+    private func videoFrames(_ payload: [String: Any]) -> [String: Any] {
+        let ref = (payload["ref"] as? String) ?? ""
+        guard isValidRef(ref) else { return ["error": "非法引用"] }
+        let url = Self.mediaDir.appendingPathComponent(ref)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return ["error": "媒体不存在"]
+        }
+        let asset = AVAsset(url: url)
+        let duration = CMTimeGetSeconds(asset.duration)
+        guard duration.isFinite, duration > 0 else { return ["error": "视频时长无效"] }
+        let wanted = min(max((payload["count"] as? Int) ?? 6, 1), 9)
+
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 360, height: 360)
+        gen.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+        gen.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+
+        var frames: [String] = []
+        for i in 0..<wanted {
+            let ratio = (Double(i) + 0.5) / Double(wanted)
+            let sec = min(max(duration * ratio, 0.05), max(duration - 0.05, 0.05))
+            guard let cg = try? gen.copyCGImage(
+                at: CMTime(seconds: sec, preferredTimescale: 600),
+                actualTime: nil as UnsafeMutablePointer<CMTime>?) else {
+                continue
+            }
+            let rep = NSBitmapImageRep(cgImage: cg)
+            guard let jpeg = rep.representation(
+                using: NSBitmapImageRep.FileType.jpeg,
+                properties: [.compressionFactor: 0.82] as [NSBitmapImageRep.PropertyKey: Any]) else {
+                continue
+            }
+            frames.append(jpeg.base64EncodedString())
+        }
+        return ["frames": frames, "duration": duration]
     }
 
     // MARK: - 笔记 JSON 读写（原子写）

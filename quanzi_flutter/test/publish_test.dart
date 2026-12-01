@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:quanzi_flutter/app_state.dart';
+import 'package:quanzi_flutter/models.dart';
 import 'package:quanzi_flutter/screens/publish.dart';
 
 void main() {
@@ -11,11 +12,11 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Publish()));
     await tester.pumpAndSettle();
 
-    // 图文 / 视频已合并为「生活」
-    expect(find.text('生活'), findsOneWidget);
+    // 小红书式四个分开入口：上传视频 / 上传图文 / 写长文 / 网站
+    expect(find.text('上传视频'), findsOneWidget);
+    expect(find.text('上传图文'), findsOneWidget);
+    expect(find.text('写长文'), findsOneWidget);
     expect(find.text('网站'), findsOneWidget);
-    expect(find.text('图文'), findsNothing);
-    expect(find.text('视频'), findsNothing);
 
     // 默认生活：媒体区有「添加图片 / 视频」入口（标题与空态按钮各一处）
     expect(find.text('添加图片 / 视频'), findsWidgets);
@@ -25,7 +26,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('介绍图片 / 视频'), findsOneWidget);
-    expect(find.text('用截图或演示视频说明这个网站，第一张图片会成为封面'), findsOneWidget);
+    expect(find.text('按顺序展示，第一张图片（或你指定的封面）会成为封面'),
+        findsOneWidget);
     expect(find.textContaining('https:// 你的网站地址'), findsOneWidget);
   });
 
@@ -37,5 +39,65 @@ void main() {
     // 预选成功后应直接出现地址输入与介绍媒体区
     expect(find.textContaining('https:// 你的网站地址'), findsOneWidget);
     expect(find.text('介绍图片 / 视频'), findsOneWidget);
+  });
+
+  testWidgets('媒体区默认一行横滑带序号，可切平铺；话题紧贴正文',
+      (WidgetTester tester) async {
+    appState.init();
+    // 用视频项回填（widget test 里不触发 NetworkImage）：
+    // 验证横滑 / 序号角标 / 封面入口 / 平铺切换 / 话题同屏。
+    final note = Note.fromJson({
+      'id': '1',
+      'author_id': 'u1',
+      'title': '编辑测试',
+      'content': '正文内容',
+      'kind': 'video',
+      'media': ['/a.mp4', '/b.mp4', '/c.mp4'],
+      'media_urls': ['https://x.test/a.mp4', 'https://x.test/b.mp4', 'https://x.test/c.mp4'],
+    });
+    await tester.pumpWidget(MaterialApp(home: Publish(edit: note)));
+    await tester.pumpAndSettle();
+
+    // 默认横滑一行 + 序号角标 + 视频封面入口
+    expect(find.byType(ReorderableListView), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('封面'), findsNWidgets(3));
+
+    // 切平铺宫格
+    await tester.tap(find.text('平铺'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.text('横滑'), findsOneWidget);
+
+    // # 话题就在正文下方，点击插入正文
+    expect(find.text('#日常生活'), findsOneWidget);
+    await tester.ensureVisible(find.text('#日常生活'));
+    await tester.tap(find.text('#日常生活'));
+    await tester.pumpAndSettle();
+    final body = tester.widget<TextField>(
+        find.byType(TextField).at(1)); // 0 标题 / 1 正文
+    expect(body.controller!.text, contains('#日常生活'));
+  });
+
+  testWidgets('视频入口显示独立的设置封面卡片，且单机发布范围入口保留',
+      (WidgetTester tester) async {
+    appState.init();
+    final note = Note.fromJson({
+      'id': '1',
+      'author_id': 'u1',
+      'title': '视频测试',
+      'kind': 'video',
+      'media': ['/a.mp4'],
+      'media_urls': ['https://x.test/a.mp4'],
+    });
+    await tester.pumpWidget(MaterialApp(home: Publish(edit: note)));
+    await tester.pumpAndSettle();
+
+    // 小红书式「设置封面」卡片：默认取第一帧 + 一键生成
+    expect(find.text('设置封面'), findsOneWidget);
+    expect(find.text('一键生成'), findsOneWidget);
+    expect(find.textContaining('默认取第一帧'), findsOneWidget);
   });
 }

@@ -70,6 +70,20 @@ Future<List<int>?> readLocalMedia(String ref) async {
   }
 }
 
+Future<List<List<int>>> videoFrames(String ref, {int count = 6}) async {
+  if (!available || ref.isEmpty) return const [];
+  try {
+    final res = await _call('videoFrames', {'ref': ref, 'count': count});
+    final frames = res['frames'];
+    if (frames is! List) return const [];
+    return frames
+        .map((e) => const Base64Decoder().convert(e as String))
+        .toList();
+  } catch (_) {
+    return const [];
+  }
+}
+
 Future<bool> saveNotesJson(String json) async {
   if (!available) return false;
   try {

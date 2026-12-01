@@ -249,6 +249,47 @@ def collect() -> list[dict]:
         "发件箱缺退避或防重复插入，断网补传不可靠",
     ))
 
+    # —— 发布页媒体区（小红书式）——
+    # 默认必须是一行横滑 + 拖拽排序，不能回退成整片平铺网格
+    out.append(rule(
+        "publish_media_no_horizontal_reorder",
+        "ReorderableListView.builder" not in publish_src or
+        "scrollDirection: Axis.horizontal" not in publish_src,
+        "发布页媒体区回退成平铺网格：缺一行横滑与拖拽排序",
+    ))
+    # 媒体区必须在标题/正文之前，话题入口才不会被图片墙顶到很下面
+    out.append(rule(
+        "publish_media_after_text",
+        publish_src.find("_mediaSection(),") > publish_src.find("hintText: _kind ==") > 0,
+        "媒体区又排到标题正文之后，加话题要翻过整片图片墙",
+    ))
+    # 视频封面能力：壳抽帧 + 发布页封面入口，缺一不可
+    out.append(rule(
+        "video_cover_picker_missing",
+        'case "videoFrames"' not in mac_shell or
+        "_openCoverPicker" not in publish_src,
+        "视频封面设置链路缺失：壳抽帧或发布页封面入口被删",
+    ))
+    # 小红书式分开入口：上传视频 / 上传图文不能合并回一个「生活」
+    out.append(rule(
+        "publish_entries_merged",
+        "_kindChip('上传视频'" not in publish_src or
+        "_kindChip('上传图文'" not in publish_src,
+        "上传视频与上传图文入口又合并了，应像小红书分开",
+    ))
+    # 视频发布必须有显式的「设置封面」卡片，不能只藏在缩略图角标里
+    out.append(rule(
+        "publish_video_cover_card_missing",
+        "Widget _videoCoverCard()" not in publish_src,
+        "视频发布页缺显式设置封面卡片（默认第一帧 + 抽帧横滑）",
+    ))
+    # 单机优先：仅本机发布入口不得丢
+    out.append(rule(
+        "publish_local_scope_lost",
+        "_setScope('local')" not in publish_src,
+        "仅本机发布入口被删，单机优先能力丢失",
+    ))
+
     return out
 
 

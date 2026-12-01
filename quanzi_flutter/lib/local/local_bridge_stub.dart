@@ -11,6 +11,9 @@ Future<List<LocalMediaRef>> pickMediaLocal(
 
 Future<List<int>?> readLocalMedia(String ref) async => null;
 
+Future<List<List<int>>> videoFrames(String ref, {int count = 6}) async =>
+    const [];
+
 Future<bool> saveNotesJson(String json) async => false;
 
 Future<String> readNotesJson() async => '';
