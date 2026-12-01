@@ -566,8 +566,31 @@ class _PublishState extends State<Publish> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        child: Padding(
+      // 宽屏（创作平台式）双栏：左编辑区 + 右手机实时预览；
+      // 窄屏保持原单栏，一套代码两端共用（小红书 desktop/mobile 的响应式为）。
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 900) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(child: _editorForm()),
+                ),
+                Container(width: 1, color: kLine),
+                SizedBox(width: 380, child: _desktopPreview()),
+              ],
+            );
+          }
+          return SingleChildScrollView(child: _editorForm());
+        },
+      ),
+    );
+  }
+
+  /// 编辑表单（宽窄屏共用，唯一内容源）。
+  Widget _editorForm() {
+    return Padding(
           padding: const EdgeInsets.all(kSpace4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -758,9 +781,137 @@ class _PublishState extends State<Publish> {
               const SizedBox(height: kSpace5),
             ],
           ),
-        ),
+    );
+  }
+
+  /// 宽屏右侧手机实时预览（小红书创作服务平台式）。
+  /// 只读草稿，不参与提交逻辑——输入变化由 _onDraftChanged 驱动刷新。
+  Widget _desktopPreview() {
+    final title = _titleCtl.text.trim();
+    final body = _bodyCtl.text.trim();
+    final isVideo = _localMedia.isNotEmpty && _localMedia.first.isVideo;
+    final cover = _firstCover();
+    return Container(
+      color: kBg,
+      padding: const EdgeInsets.all(kSpace4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('笔记预览',
+              style: TextStyle(
+                  fontSize: kFontMd, fontWeight: FontWeight.bold, color: kText)),
+          const SizedBox(height: kSpace3),
+          Expanded(
+            child: Center(
+              child: Container(
+                width: 300,
+                height: 620,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: kLine, width: 2),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: cover != null
+                            ? Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  cover,
+                                  if (isVideo)
+                                    const Center(
+                                      child: Icon(Icons.play_circle_fill_rounded,
+                                          color: Colors.white, size: 44),
+                                    ),
+                                ],
+                              )
+                            : Container(
+                                color: kBrandSoft,
+                                alignment: Alignment.center,
+                                child: Icon(
+                                    isVideo
+                                        ? Icons.video_library_outlined
+                                        : Icons.image_outlined,
+                                    size: 44,
+                                    color: kBrand),
+                              ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title.isEmpty ? '标题会出现在这里' : title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: title.isEmpty ? kSub : kText),
+                            ),
+                            if (body.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(body,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 12, color: kSub)),
+                            ],
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: kBrandSoft,
+                                    child: Text(appState.displayName[0],
+                                        style: const TextStyle(
+                                            fontSize: 10, color: kBrand))),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(appState.displayName,
+                                      style: const TextStyle(
+                                          fontSize: 11, color: kSub)),
+                                ),
+                                const Icon(Icons.favorite_border,
+                                    size: 15, color: kSub),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: kSpace2),
+          Text('$_mediaCount 个媒体 · ${_scope == 'local' ? '仅本机' : '发布到广场'}',
+              style: const TextStyle(fontSize: kFontXs, color: kSub)),
+        ],
       ),
     );
+  }
+
+  /// 预览封面：已选媒体里的第一张图（字节/本机/云端三种来源统一成 Widget）。
+  Widget? _firstCover() {
+    if (_media.isNotEmpty && !_media.first.isVideo) {
+      return Image.memory(Uint8List.fromList(_media.first.bytes),
+          fit: BoxFit.cover);
+    }
+    if (_localMedia.isNotEmpty && !_localMedia.first.isVideo) {
+      return QAsyncImage(_localMedia.first.url, fit: BoxFit.cover);
+    }
+    if (_remote.isNotEmpty && !_remote.first.isVideo) {
+      return QAsyncImage(_remote.first.url, fit: BoxFit.cover);
+    }
+    return null;
   }
 
   /// 媒体区：所有类型都可上传图片 / 视频。
