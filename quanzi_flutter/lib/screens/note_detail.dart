@@ -659,8 +659,8 @@ class _NoteDetailState extends State<NoteDetail> {
     );
   }
 
-  /// 正文媒体：统一放进固定尺寸的「预览窗」，不再整宽拉伸铺满屏幕。
-  /// 视频用原生播放器内嵌播放。
+  /// 正文媒体：小红书式——多图横向轮播（圆点指示器 + 页码角标），
+  /// 单图直接进预览窗；视频逐个进预览窗内嵌播放。
   /// 头图已展示的那张封面会跳过（[includeCover] 时不跳，用于应用详情：
   /// 头部只显示小图标，封面作为第一张介绍截图）。
   /// 图片点击进入全屏查看（自适应窗口、可缩放/滑动）。
@@ -675,38 +675,121 @@ class _NoteDetailState extends State<NoteDetail> {
     ];
     if (urls.isEmpty) return const SizedBox.shrink();
     final gallery = _gallery(n);
+    final images =
+        urls.where((u) => !Note.pathIsVideo(u)).toList(growable: false);
+    final videos = urls.where(Note.pathIsVideo).toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         const SizedBox(height: kSpace4),
-        for (final u in urls)
+        if (images.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: kSpace3),
-            child: _previewWindow(
-              child: Note.pathIsVideo(u)
-                  ? SizedBox.expand(
-                      child: buildVideoView(u, fit: BoxFit.contain),
-                    )
-                  : GestureDetector(
-                      onTap: () => openImageLightbox(
-                        context,
-                        gallery,
-                        initialIndex: gallery.indexOf(u),
-                      ),
+            child: images.length == 1
+                ? _previewWindow(
+                    child: GestureDetector(
+                      onTap: () => openImageLightbox(context, gallery),
                       child: QAsyncImage(
-                        u,
+                        images.first,
                         width: double.infinity,
                         height: double.infinity,
                         fit: BoxFit.contain,
-                        cacheWidth: (560 * MediaQuery.devicePixelRatioOf(context))
-                            .clamp(320.0, 1440.0)
-                            .round(),
                         fallback: const SizedBox.expand(),
                       ),
                     ),
+                  )
+                : _imageCarousel(images, gallery),
+          ),
+        for (final v in videos)
+          Padding(
+            padding: const EdgeInsets.only(bottom: kSpace3),
+            child: _previewWindow(
+              child: SizedBox.expand(
+                child: buildVideoView(v, fit: BoxFit.contain),
+              ),
             ),
           ),
       ],
+    );
+  }
+
+  /// 小红书式多图轮播：横向 PageView + 底部圆点 + 右上角页码。
+  int _mediaPage = 0;
+
+  Widget _imageCarousel(List<String> images, List<String> gallery) {
+    return Center(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(kRadiusMd),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 560),
+          width: double.infinity,
+          height: 400,
+          color: kField,
+          child: Stack(
+            children: [
+              PageView.builder(
+                itemCount: images.length,
+                onPageChanged: (i) => setState(() => _mediaPage = i),
+                itemBuilder: (_, i) => GestureDetector(
+                  onTap: () => openImageLightbox(
+                    context,
+                    gallery,
+                    initialIndex: gallery.indexOf(images[i]),
+                  ),
+                  child: QAsyncImage(
+                    images[i],
+                    width: double.infinity,
+                    height: double.infinity,
+                    fit: BoxFit.contain,
+                    fallback: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+              // 页码角标（小红书右上角 1/4 样式）
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '${_mediaPage + 1}/${images.length}',
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: kFontBadge),
+                  ),
+                ),
+              ),
+              // 底部圆点指示器
+              Positioned(
+                bottom: 8,
+                left: 0,
+                right: 0,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < images.length; i++)
+                      Container(
+                        width: i == _mediaPage ? 16 : 6,
+                        height: 6,
+                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                        decoration: BoxDecoration(
+                          color: i == _mediaPage
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

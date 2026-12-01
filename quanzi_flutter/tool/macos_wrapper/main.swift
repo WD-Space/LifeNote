@@ -3,6 +3,7 @@ import WebKit
 import CryptoKit
 import Network
 import UniformTypeIdentifiers
+import ImageIO
 
 /// 本地资源 scheme：把 site_publish 当成站点根目录，避开 file:// 的资源限制。
 /// 仅用于离线演示（QZ_LOCAL=1）；默认桌面壳加载线上正式域名，云登录才可用。
@@ -38,7 +39,10 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
                 return
             }
             let cors = ["Access-Control-Allow-Origin": "*"]
-            let mime = Self.mimeType(for: (name as NSString).pathExtension)
+            // 迁移过的文件扩展名可能是 .heic 但内容已是 JPEG，
+            // 按文件内容嗅探真实类型，别信扩展名。
+            let mime = BridgeMediator.sniffMime(data)
+                ?? Self.mimeType(for: (name as NSString).pathExtension)
 
             // Range 请求（视频 seek）：返回 206 + Content-Range。
             if let range = urlSchemeTask.request.value(forHTTPHeaderField: "Range"),
@@ -218,7 +222,7 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.message = "选择要导入圈子的图片 / 视频"
+        panel.message = "选择要导入圈子的图片 / 视频（最多 \(maxCount) 个，超出的不会导入）"
         if allowVideo {
             panel.allowedContentTypes = [.image, .movie]
         } else {
@@ -264,7 +268,20 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         return item
     }
 
-    private static func importData(_ data: Data, ext: String, name: String) -> [String: Any]? {
+    private static func importData(_ data0: Data, ext ext0: String, name: String) -> [String: Any]? {
+        var data = data0
+        var ext = ext0.lowercased()
+        // WKWebView 解码不了 HEIC 等格式：统一转 JPEG（>2560px 先降采样）。
+        // GIF 动图会被抽帧、PNG 可能丢透明，两者保留原格式。
+        let videoExts = ["mp4", "mov", "m4v", "webm"]
+        if !videoExts.contains(ext), ext != "gif", ext != "png",
+           let jpeg = transcodeToJpeg(data) {
+            let mustConvert = !["jpg", "jpeg"].contains(ext)
+            if mustConvert || jpeg.count < data.count {
+                data = jpeg
+                ext = "jpg"
+            }
+        }
         let digest = Insecure.SHA1.hash(data: data)
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         let ref = "\(hex.prefix(12)).\(ext.isEmpty ? "bin" : ext)"
@@ -278,7 +295,6 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             }
         }
         var w = 0, h = 0
-        let videoExts = ["mp4", "mov", "m4v", "webm"]
         let isVideo = videoExts.contains(ext)
         if let img = NSImage(contentsOf: dest),
            let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
@@ -295,6 +311,45 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             "w": w,
             "h": h
         ]
+    }
+
+    /// 浏览器（WKWebView）解码不了 HEIC：统一转 JPEG，超过 2560px 先降采样。
+    /// GIF 动图会被抽帧（调用方排除）；失败返回 nil 保留原格式。
+    private static func transcodeToJpeg(_ data: Data) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard let uti = CGImageSourceGetType(src) as String? else { return nil }
+        if uti.contains("gif") { return nil }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2560
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
+            return nil
+        }
+        let out = NSMutableData()
+        guard let dst = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        let jpgOpts: [CFString: Any] = ["kCGImageDestinationQuality" as CFString: 0.86]
+        CGImageDestinationAddImage(dst, cg, jpgOpts as CFDictionary)
+        guard CGImageDestinationFinalize(dst), out.length > 0 else { return nil }
+        return out as Data
+    }
+
+    /// 一次性迁移：旧数据里的 HEIC/TIFF 转成 JPEG（覆盖同名文件、引用名不变），
+    /// 已发布笔记无需改数据；响应头按文件内容嗅探 MIME。
+    static func migrateIncompatibleMedia() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(atPath: mediaDir.path) else { return }
+        for f in files where ["heic", "heif", "tif", "tiff"]
+            .contains((f as NSString).pathExtension.lowercased()) {
+            let url = mediaDir.appendingPathComponent(f)
+            guard let data = try? Data(contentsOf: url),
+                  let jpeg = transcodeToJpeg(data) else { continue }
+            try? jpeg.write(to: url, options: .atomic)
+        }
     }
 
     // MARK: - 媒体字节（发件箱补传云端用，支持分段）
@@ -363,6 +418,24 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             ref.allSatisfy { ($0.isLowercase && $0.isLetter) || $0.isNumber || $0 == "." || $0 == "_" }
     }
 
+    /// 按文件内容（magic bytes）嗅探图片/视频类型。
+    /// 迁移后 .heic 文件内容已是 JPEG，扩展名不可信。
+    static func sniffMime(_ data: Data) -> String? {
+        guard data.count >= 12 else { return nil }
+        if data[data.startIndex] == 0xFF, data[data.startIndex + 1] == 0xD8 { return "image/jpeg" }
+        if data[data.startIndex] == 0x89, data[data.startIndex + 1] == 0x50 { return "image/png" }
+        if data[data.startIndex] == 0x47, data[data.startIndex + 1] == 0x49,
+           data[data.startIndex + 2] == 0x46 { return "image/gif" }
+        let b8 = String(bytes: data[data.startIndex + 8..<data.startIndex + 12], encoding: .ascii)
+        if b8 == "WEBP" { return "image/webp" }
+        let b4 = String(bytes: data[data.startIndex + 4..<data.startIndex + 8], encoding: .ascii)
+        if b4 == "ftyp" {
+            if b8?.contains("hei") == true || b8 == "mif1" || b8 == "msf1" { return "image/heic" }
+            return "video/mp4"
+        }
+        return nil
+    }
+
     private func deliver(id: String, result: [String: Any]) {
         guard let json = try? JSONSerialization.data(withJSONObject: result),
               let text = String(data: json, encoding: .utf8) else {
@@ -423,6 +496,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 单机目录：Application Support/Quanzi/{notes.json, media/}
         try? FileManager.default.createDirectory(
             at: BridgeMediator.mediaDir, withIntermediateDirectories: true)
+        // 旧数据里的 HEIC 等转成 JPEG（引用名不变，老笔记直接恢复显示）
+        BridgeMediator.migrateIncompatibleMedia()
 
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(
@@ -464,6 +539,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         """
         config.userContentController.addUserScript(
             WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // 每次启动清一次 service worker：线上发新版后，旧 SW 会继续把缓存的旧 JS
+        // 喂给壳（表现为改了代码界面不变）。unregister + 刷一次，按启动纪元防循环。
+        let swReset = """
+        (function() {
+          try {
+            if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistrations) return;
+            var K = 'qzLaunchEpoch';
+            if (sessionStorage.getItem(K) === '\(UUID().uuidString)') return;
+            navigator.serviceWorker.getRegistrations().then(function(rs) {
+              if (!rs || rs.length === 0) return;
+              for (var i = 0; i < rs.length; i++) rs[i].unregister();
+              location.reload();
+            });
+          } catch (e) {}
+        })();
+        """
+        config.userContentController.addUserScript(
+            WKUserScript(source: swReset, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.add(mediator, name: "quanziBridge")
 
         webView = WKWebView(frame: .zero, configuration: config)

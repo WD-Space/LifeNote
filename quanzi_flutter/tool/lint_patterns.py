@@ -110,8 +110,8 @@ def collect() -> list[dict]:
     out.append(rule("waterfall_no_lazy", "SizedBox(height: h)" not in waterfall, "瀑布流未做离屏占位"))
     out.append(rule(
         "video_cover_empty_gallery",
-        bool(re.search(r"onTap:\s*\(\)\s*=>\s*openImageLightbox\(context, gallery", detail)),
-        "视频封面仍挂空 gallery，点击无响应",
+        "videoCover" in detail and "_openVideo" not in detail,
+        "视频封面点击仍走图片画廊（gallery 排除视频会落空），应直接弹播放器 _openVideo",
     ))
     out.append(rule(
         "app_view_bottom_address",

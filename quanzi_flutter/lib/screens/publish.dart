@@ -251,6 +251,10 @@ class _PublishState extends State<Publish> {
       final refs = await lb.pickMediaLocal(allowVideo: true, maxCount: remaining);
       if (refs.isEmpty) return; // 用户取消不算错
       setState(() => _localMedia.addAll(refs));
+      // 原生面板选了多少 App 控制不了：贴着上限说明多半被截断，明确告知
+      if (refs.length >= remaining) {
+        appState.showToast('单次最多添加 $remaining 个，超出部分未导入');
+      }
       return;
     }
     final list = await pickMediaList(allowVideo: true, max: remaining);
