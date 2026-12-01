@@ -55,8 +55,9 @@ bool get localBridgeAvailable => impl.available;
 /// 原生文件面板多选图片/视频，拷贝进本地媒体目录后返回引用。
 /// 用户取消返回空列表。
 Future<List<LocalMediaRef>> pickMediaLocal(
-        {bool allowVideo = true, int maxCount = 9}) =>
-    impl.pickMediaLocal(allowVideo: allowVideo, maxCount: maxCount);
+        {bool allowVideo = true, bool videoOnly = false, int maxCount = 9}) =>
+    impl.pickMediaLocal(
+        allowVideo: allowVideo, videoOnly: videoOnly, maxCount: maxCount);
 
 /// 读取本地媒体字节（发件箱补传云端用）。失败返回 null。
 Future<List<int>?> readLocalMedia(String ref) => impl.readLocalMedia(ref);
@@ -84,6 +85,22 @@ Future<void> deleteLocalMedia(String ref) => impl.deleteLocalMedia(ref);
 /// 返回引用；失败 null。
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) =>
     impl.importMediaBytes(bytes, name);
+
+/// 客户端自配置 AI 用：经原生壳发 HTTP(S) 请求，绕开 WKWebView 跨域限制。
+/// 返回 {status:int, body:String} 或 {error:String}。
+Future<Map<String, dynamic>> httpRequest({
+  required String method,
+  required String url,
+  required Map<String, String> headers,
+  required String body,
+  int timeoutMs = 60000,
+}) => impl.httpRequest(
+      method: method,
+      url: url,
+      headers: headers,
+      body: body,
+      timeoutMs: timeoutMs,
+    );
 
 /// 当前网络是否可用（桥探测）。
 Future<bool> netOnline() => impl.netOnline();

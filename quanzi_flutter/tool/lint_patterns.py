@@ -54,6 +54,10 @@ def collect() -> list[dict]:
     cloud_repo_src = read("lib/cloud_repo.dart")
     bridge_web = read("lib/local/local_bridge_web.dart")
     outbox_src = read("lib/local/outbox.dart")
+    ai_settings = read("lib/screens/ai_settings.dart")
+    ai_writing = read("lib/services/ai_writing_service.dart")
+    ai_client = read("lib/services/ai_client.dart")
+    ai_config_src = read("lib/services/ai_config.dart")
 
     out: list[dict] = []
     out.append(rule(
@@ -228,7 +232,36 @@ def collect() -> list[dict]:
     out.append(rule(
         "fake_ai_title",
         "藏在巷子里的宝藏小店" in publish_src,
-        "AI 标题仍是本地随机假文案，应走 llmChat",
+        "AI 标题仍是本地随机假文案，应走客户端自配置模型",
+    ))
+    # —— AI 能力必须是客户端自配置，不得回退到平台托管 AI ——
+    out.append(rule(
+        "ai_platform_managed",
+        any(s in settings + ai_writing + publish_src for s in (
+            "WorkBuddy 平台提供", "免密钥大模型，无需自己申请", "未开通 AI 能力")),
+        "AI 文案又写成平台提供/免密钥，应改回用户自己的模型配置",
+    ))
+    out.append(rule(
+        "ai_client_config_missing",
+        not ai_settings or "aiSettings" not in app_state_src or
+        "aiSettings" not in app_shell_src,
+        "设置页缺 AI 配置入口或路由，用户无法填自己的模型",
+    ))
+    out.append(rule(
+        "ai_no_native_http",
+        'case "httpRequest"' not in mac_shell or "httpRequest" not in bridge_web,
+        "macOS 壳缺原生 HTTP 桥，配置第三方模型会被 CORS 拦死",
+    ))
+    out.append(rule(
+        "ai_key_uploaded",
+        "CloudData" in ai_config_src or "CloudData" in ai_client,
+        "AI 配置/请求又接回云端，用户密钥可能离开本机",
+    ))
+    out.append(rule(
+        "ai_publish_no_redirect",
+        "_ensureAiReady" not in publish_src or
+        "appState.push('aiSettings')" not in publish_src,
+        "发布页 AI 未配置时没引导到设置页，用户不知道去哪配置",
     ))
     # 上传路径必须支持幂等键：断网补传去重
     out.append(rule(

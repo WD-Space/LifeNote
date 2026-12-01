@@ -60,7 +60,7 @@ class _AiWritePanelState extends State<AiWritePanel> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString().replaceFirst(RegExp(r'^\w+(?:Error|Exception):\s*'), '');
+        _error = AiWritingService.friendlyError(e);
       });
     }
   }

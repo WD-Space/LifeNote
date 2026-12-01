@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../review_service.dart';
+import '../services/ai_config.dart';
 import '../theme.dart';
 import '../widgets/q_dialog.dart';
 
@@ -27,6 +28,9 @@ class _SettingsState extends State<Settings> {
       if (ok && mounted) setState(() => _isAdmin = true);
     } catch (_) {}
   }
+
+  /// AI 由客户端自己配置：设置页直接进配置页，不再指向平台云服务面板。
+  void _openAiSettings() => appState.push('aiSettings');
 
   void _about() {
     qAlert(
@@ -142,6 +146,24 @@ class _SettingsState extends State<Settings> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                QListTile(
+                  icon: Icons.auto_awesome_rounded,
+                  title: 'AI 能力',
+                  value: () {
+                    final cfg = AiConfig.load();
+                    return cfg.configured ? cfg.displayName : '未配置 · 点此设置';
+                  }(),
+                  divider: false,
+                  onTap: _openAiSettings,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      kSpace8, 0, kSpace4, kSpace3),
+                  child: Text(
+                    '用自己的模型，密钥只存本机；平台不提供也不代管 AI。',
+                    style: const TextStyle(fontSize: kFontXs, color: kSub),
                   ),
                 ),
                 QListTile(

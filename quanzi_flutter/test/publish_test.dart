@@ -18,8 +18,8 @@ void main() {
     expect(find.text('写长文'), findsOneWidget);
     expect(find.text('网站'), findsOneWidget);
 
-    // 默认生活：媒体区有「添加图片 / 视频」入口（标题与空态按钮各一处）
-    expect(find.text('添加图片 / 视频'), findsWidgets);
+    // 默认图文：入口已按小红书分开，媒体区只出现「添加图片」
+    expect(find.text('添加图片'), findsWidgets);
 
     // 切到网站类型
     await tester.tap(find.text('网站'));

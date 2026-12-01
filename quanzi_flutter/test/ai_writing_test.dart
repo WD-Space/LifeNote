@@ -1,6 +1,7 @@
 // AI 文案服务测试：模型输出解析的容错（JSON 数组 / 围栏 / 行列表）。
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:quanzi_flutter/services/ai_config.dart';
 import 'package:quanzi_flutter/services/ai_writing_service.dart';
 
 void main() {
@@ -28,6 +29,73 @@ void main() {
     test('空输入返回空', () {
       expect(AiWritingService.parseList(''), isEmpty);
       expect(AiWritingService.parseList('好的'), isEmpty);
+    });
+  });
+
+  group('AiConfig 客户端自配置', () {
+    setUp(() => AiConfig.clear());
+    tearDown(() => AiConfig.clear());
+
+    test('远程服务必须填 Key，本机模型可留空', () {
+      expect(
+        const AiConfig(baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini')
+            .validate(),
+        contains('API Key'),
+      );
+      expect(
+        const AiConfig(
+                baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b')
+            .validate(),
+        isNull,
+      );
+      expect(
+        const AiConfig(
+                baseUrl: 'https://api.example.com/v1', apiKey: 'k', model: 'm')
+            .validate(),
+        isNull,
+      );
+    });
+
+    test('公网 http 被拒绝，避免密钥明文传输', () {
+      expect(
+        const AiConfig(
+                baseUrl: 'http://api.example.com/v1',
+                apiKey: 'k',
+                model: 'm')
+            .validate(),
+        contains('https'),
+      );
+    });
+
+    test('保存后能读回，清除后回到未配置', () {
+      const cfg = AiConfig(
+        enabled: true,
+        baseUrl: 'https://api.deepseek.com/v1/',
+        apiKey: 'sk-test',
+        model: 'deepseek-chat',
+      );
+      cfg.save();
+      final loaded = AiConfig.load();
+      expect(loaded.configured, isTrue);
+      expect(loaded.normalizedBaseUrl, 'https://api.deepseek.com/v1');
+      expect(loaded.apiKey, 'sk-test');
+      AiConfig.clear();
+      expect(AiConfig.load().configured, isFalse);
+    });
+  });
+
+  group('AiWritingService.friendlyError', () {
+    test('未配置时指向设置页，不再让用户找平台云服务', () {
+      final msg = AiWritingService.friendlyError(
+          StateError('Bad state: 尚未配置 AI 模型：请到 设置 → AI 能力 配置自己的模型'));
+      expect(msg, contains('设置 → AI 能力'));
+      expect(msg, isNot(contains('WorkBuddy')));
+    });
+
+    test('密钥错误定位到配置页', () {
+      final msg = AiWritingService.friendlyError(
+          StateError('Bad state: HTTP 401: Invalid API key'));
+      expect(msg, contains('API Key 不正确'));
     });
   });
 }

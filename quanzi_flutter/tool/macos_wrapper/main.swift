@@ -210,6 +210,8 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             deliver(id: id, result: deleteMedia(payload))
         case "netStatus":
             deliver(id: id, result: ["online": AppDelegate.isOnline])
+        case "httpRequest":
+            httpRequest(id: id, payload: payload)
         default:
             deliverError(id: id, message: "未知桥方法: \(method)")
         }
@@ -219,14 +221,18 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
 
     private func pickMediaLocal(id: String, payload: [String: Any]) {
         let allowVideo = (payload["allowVideo"] as? Bool) ?? true
+        let videoOnly = (payload["videoOnly"] as? Bool) ?? false
         let maxCount = (payload["maxCount"] as? Int) ?? 9
 
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.message = "选择要导入圈子的图片 / 视频（最多 \(maxCount) 个，超出的不会导入）"
-        if allowVideo {
+        let kindLabel = videoOnly ? "视频" : (allowVideo ? "图片 / 视频" : "图片")
+        panel.message = "选择要导入圈子的\(kindLabel)（最多 \(maxCount) 个，超出的不会导入）"
+        if videoOnly {
+            panel.allowedContentTypes = [.movie]
+        } else if allowVideo {
             panel.allowedContentTypes = [.image, .movie]
         } else {
             panel.allowedContentTypes = [.image]
@@ -481,6 +487,45 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         return nil
     }
 
+    // MARK: - 客户端自配置 AI 的 HTTP 通道
+    /// WKWebView 直连第三方模型服务会被 CORS 拦；由原生 URLSession 代发。
+    /// 只允许 https，http 仅放行本机模型（Ollama / LM Studio）。
+    private func httpRequest(id: String, payload: [String: Any]) {
+        guard let urlString = payload["url"] as? String,
+              let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            deliverError(id: id, message: "AI 服务地址无效")
+            return
+        }
+        let host = (url.host ?? "").lowercased()
+        if scheme == "http" && !["localhost", "127.0.0.1", "::1"].contains(host) {
+            deliverError(id: id, message: "明文 http 只允许本机地址，公网服务请用 https")
+            return
+        }
+        let timeoutMs = (payload["timeoutMs"] as? Int) ?? 60000
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: max(5, Double(timeoutMs) / 1000))
+        request.httpMethod = ((payload["method"] as? String) ?? "POST").uppercased()
+        if let headers = payload["headers"] as? [String: String] {
+            for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        }
+        request.httpBody = (payload["body"] as? String)?.data(using: .utf8)
+
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            guard let self = self else { return }
+            if let error = error {
+                self.deliverError(id: id, message: "网络请求失败：\(error.localizedDescription)")
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            self.deliver(id: id, result: ["status": status, "body": body])
+        }.resume()
+    }
+
     private func deliver(id: String, result: [String: Any]) {
         guard let json = try? JSONSerialization.data(withJSONObject: result),
               let text = String(data: json, encoding: .utf8) else {
@@ -492,11 +537,12 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
     }
 
     private func deliverError(id: String, message: String) {
-        let escaped = message
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "'", with: "\\'")
+        // 用 JSON 字符串字面量，避免错误文案里的引号/换行破坏 JS 表达式。
+        let data = try? JSONSerialization.data(
+            withJSONObject: message, options: [.fragmentsAllowed])
+        let literal = data.flatMap { String(data: $0, encoding: .utf8) } ?? "'桥错误'"
         webView?.evaluateJavaScript(
-            "window.__qzDeliver('\(id)', false, '\(escaped)')", completionHandler: nil)
+            "window.__qzDeliver('\(id)', false, \(literal))", completionHandler: nil)
     }
 }
 

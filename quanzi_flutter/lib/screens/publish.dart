@@ -206,13 +206,17 @@ class _PublishState extends State<Publish> {
   /// AI 覆盖正文前的原文（撤销用），null = 无可撤销。
   String? _undoBody;
 
-  bool get _aiAvailable => AiWritingService.available;
+  /// AI 能力来自客户端自配置。未配置时直接把用户带到设置页，
+  /// 不再提示“平台未开通”或让用户去找云服务面板。
+  bool _ensureAiReady() {
+    if (AiWritingService.available) return true;
+    appState.showToast('请先在 设置 → AI 能力 配置自己的模型');
+    appState.push('aiSettings');
+    return false;
+  }
 
   Future<void> _aiTitle() async {
-    if (!_aiAvailable) {
-      appState.showToast('AI 需要联网登录后使用');
-      return;
-    }
+    if (!_ensureAiReady()) return;
     if (_aiBusy) return;
     setState(() => _aiBusy = true);
     try {
@@ -226,7 +230,7 @@ class _PublishState extends State<Publish> {
     } catch (e) {
       if (mounted) {
         appState.showToast(
-            e.toString().replaceFirst(RegExp(r'^\w+(?:Error|Exception):\s*'), ''));
+            AiWritingService.friendlyError(e));
       }
     } finally {
       if (mounted) setState(() => _aiBusy = false);
@@ -235,10 +239,7 @@ class _PublishState extends State<Publish> {
 
   /// AI 帮写：面板选候选 → 替换/追加正文。
   Future<void> _aiWrite() async {
-    if (!_aiAvailable) {
-      appState.showToast('AI 需要联网登录后使用');
-      return;
-    }
+    if (!_ensureAiReady()) return;
     final result = await showModalBottomSheet<(String, bool)>(
       context: context,
       backgroundColor: Colors.white,
@@ -269,10 +270,7 @@ class _PublishState extends State<Publish> {
   /// AI 美化：润色现有正文，可撤销。
   Future<void> _aiPolish() async {
     final body = _bodyCtl.text.trim();
-    if (!_aiAvailable) {
-      appState.showToast('AI 需要联网登录后使用');
-      return;
-    }
+    if (!_ensureAiReady()) return;
     if (body.isEmpty) {
       appState.showToast('先写点正文，再让 AI 美化');
       return;
@@ -290,7 +288,7 @@ class _PublishState extends State<Publish> {
     } catch (e) {
       if (mounted) {
         appState.showToast(
-            e.toString().replaceFirst(RegExp(r'^\w+(?:Error|Exception):\s*'), ''));
+            AiWritingService.friendlyError(e));
       }
     } finally {
       if (mounted) setState(() => _aiBusy = false);
@@ -315,9 +313,13 @@ class _PublishState extends State<Publish> {
       return;
     }
     final remaining = _maxCount - _mediaCount;
+    final videoOnly = _kind == 'video';
+    // 图文入口面板层就不给选视频；视频入口只给选视频；网站入口混排。
+    final allowVideo = videoOnly || _kind == 'app';
     if (lb.localBridgeAvailable) {
       // 壳内：原生文件面板，直接落本机磁盘（单机模式）。
-      final refs = await lb.pickMediaLocal(allowVideo: true, maxCount: remaining);
+      final refs = await lb.pickMediaLocal(
+          allowVideo: allowVideo, videoOnly: videoOnly, maxCount: remaining);
       if (refs.isEmpty) return; // 用户取消不算错
       final added = _filterByKind(refs.map(_MediaItem.fromLocal).toList());
       if (added.isEmpty) return;
@@ -329,14 +331,14 @@ class _PublishState extends State<Publish> {
       }
       return;
     }
-    final list = await pickMediaList(allowVideo: true, max: remaining);
+    final list = await pickMediaList(allowVideo: allowVideo, max: remaining);
     if (list.isEmpty) {
       appState.showToast('没有选择文件，或当前环境不支持选图');
       return;
     }
     var ignored = 0;
     for (final m in list) {
-      if ((_kind == 'video' && !m.isVideo) ||
+      if ((videoOnly && !m.isVideo) ||
           (_kind == 'image_text' && m.isVideo)) {
         ignored++;
         continue;
@@ -352,7 +354,7 @@ class _PublishState extends State<Publish> {
       _items.add(_MediaItem.fromBytes(m));
     }
     if (ignored > 0) {
-      appState.showToast(_kind == 'video'
+      appState.showToast(videoOnly
           ? '已忽略 $ignored 个图片，上传视频只支持视频'
           : '已忽略 $ignored 个视频，上传图文只支持图片');
     }
@@ -1421,7 +1423,9 @@ class _PublishState extends State<Publish> {
       children: [
         Row(
           children: [
-            Text(isApp ? '介绍图片 / 视频' : '添加图片 / 视频',
+            Text(isApp
+                ? '介绍图片 / 视频'
+                : (_kind == 'video' ? '添加视频' : '添加图片'),
                 style: const TextStyle(
                     fontSize: kFontBody,
                     fontWeight: FontWeight.bold,
@@ -1467,8 +1471,8 @@ class _PublishState extends State<Publish> {
             isApp
                 ? '按顺序展示，第一张图片（或你指定的封面）会成为封面'
                 : (_kind == 'video'
-                    ? '可多选视频，长按拖动排序，下方单独设置封面'
-                    : '图片可多选，长按拖动排序，第一张成为封面'),
+                    ? '只可上传视频，长按拖动排序，下方单独设置封面'
+                    : '只可上传图片，长按拖动排序，第一张成为封面'),
             style: const TextStyle(fontSize: kFontXs, color: kSub, height: 1.5),
           ),
         ),

@@ -1,5 +1,5 @@
-/// AI 帮写 / AI 美化 / AI 标题：仿微信「小微」的发布文案助手。
-/// 走现有 llmChat 通道（与内容审核共用，默认 glm-5.3-flash）。
+/// AI 帮写 / AI 美化 / AI 标题：发布页文案助手。
+/// 能力完全来自客户端自配置的 OpenAI 兼容模型，不经过任何平台大模型。
 /// 输出解析做了容错：剥 markdown 围栏、抓 JSON 数组/行列表。
 library;
 
@@ -7,17 +7,50 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../cloud_data.dart';
-import '../cloud_health.dart';
-import '../cloud_repo.dart';
+import 'ai_client.dart';
+import 'ai_config.dart';
 
 class AiWritingService {
   AiWritingService._();
 
-  static const _model = 'glm-5.3-flash';
+  /// 是否可用：用户在设置里填了自己的模型且校验通过。
+  static bool get available => AiConfig.load().configured;
 
-  /// 是否可用（登录 + 云可达）。离线时入口置灰并提示。
-  static bool get available => CloudRepo.available && !CloudHealth.unreachable;
+  /// 统一错误文案：剥掉 Dart 异常前缀，并把常见配置错误翻译成可照做的提示。
+  static String friendlyError(Object e) {
+    var msg = e.toString().replaceFirst(
+        RegExp(r'^(?:Bad state:\s*|\w+(?:Error|Exception):\s*)'), '');
+    final lower = msg.toLowerCase();
+    if (msg.contains('尚未配置') ||
+        msg.contains('未配置') ||
+        msg.contains('请先配置')) {
+      return '还没配置 AI。请到 设置 → AI 能力，填写你自己的 API 地址、密钥和模型名。';
+    }
+    if (lower.contains('401') ||
+        lower.contains('unauthorized') ||
+        lower.contains('invalid api key') ||
+        lower.contains('invalid_api_key') ||
+        lower.contains('authentication')) {
+      return 'API Key 不正确或已过期，请到 设置 → AI 能力 检查密钥。';
+    }
+    if (lower.contains('404') ||
+        lower.contains('model') && lower.contains('not found')) {
+      return '模型名不正确：当前服务没有这个模型，请到 设置 → AI 能力 修改模型名。';
+    }
+    if (lower.contains('cors') ||
+        lower.contains('failed to fetch') ||
+        lower.contains('networkerror')) {
+      return '浏览器直连模型服务被 CORS 拦截。请在 macOS 客户端使用，'
+          '或让模型服务允许跨域访问。';
+    }
+    if (lower.contains('timeout') || lower.contains('timed out')) {
+      return '模型服务响应超时，请检查网络或换个更快的模型。';
+    }
+    if (lower.contains('429') || lower.contains('rate limit')) {
+      return '模型服务调用太频繁或额度不足，请稍后再试。';
+    }
+    return msg;
+  }
 
   /// 帮写 3 条候选正文。失败抛异常（调用方 toast）。
   static Future<List<String>> suggestDrafts({
@@ -38,6 +71,7 @@ class AiWritingService {
     );
     return parseList(text);
   }
+
   /// AI 美化：润色已有正文，保持原意与第一人称口吻。
   static Future<String> polish(String content) async {
     return _chat(
@@ -63,21 +97,36 @@ class AiWritingService {
     );
   }
 
+  /// 连通性测试：用当前配置发一条极短对话。
+  static Future<String> testConnection(AiConfig config) async {
+    final issue = config.validate();
+    if (issue != null) throw StateError(issue);
+    final res = await aiChat(
+      config: config,
+      messages: const [
+        {'role': 'system', 'content': '只回复 OK 两个字母，不要其他内容。'},
+        {'role': 'user', 'content': '测试连接'},
+      ],
+      temperature: 0,
+    );
+    if (res.error != null) throw StateError(res.error!);
+    return res.text!;
+  }
+
   static Future<String> _chat(String system, String user) async {
-    final res = await CloudData.llmChat({
-      'model': _model,
-      'messages': [
+    final config = AiConfig.load();
+    if (!config.configured) {
+      throw StateError('尚未配置 AI 模型：请到 设置 → AI 能力 配置自己的模型');
+    }
+    final res = await aiChat(
+      config: config,
+      messages: [
         {'role': 'system', 'content': system},
         {'role': 'user', 'content': user},
       ],
-    });
-    if (res['error'] != null) {
-      throw StateError((res['error'] as Map)['message']?.toString() ?? 'AI 服务不可用');
-    }
-    final data = res['data'];
-    final text = data is Map ? (data['text'] ?? '').toString() : '';
-    if (text.trim().isEmpty) throw StateError('AI 没有返回内容');
-    return text.trim();
+    );
+    if (res.error != null) throw StateError(res.error!);
+    return res.text!;
   }
 
   /// 解析模型输出的候选列表：JSON 数组优先，退化为按行去装饰。

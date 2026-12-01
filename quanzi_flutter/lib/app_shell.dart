@@ -14,6 +14,7 @@ import 'screens/chat.dart';
 import 'screens/notify.dart';
 import 'screens/search.dart';
 import 'screens/topic.dart';
+import 'screens/ai_settings.dart';
 import 'screens/settings.dart';
 import 'screens/edit_profile.dart';
 import 'screens/account_security.dart';
@@ -88,6 +89,8 @@ Widget _buildPage(PageState p) {
       return TopicScreen(p.args as String);
     case 'settings':
       return const Settings();
+    case 'aiSettings':
+      return const AiSettings();
     case 'editProfile':
       return const EditProfile();
     case 'accountSecurity':

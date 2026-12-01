@@ -48,6 +48,7 @@ class AppState extends ChangeNotifier {
     'profile',
     'publish',
     'settings',
+    'aiSettings',
     'admin',
     'notify',
     'chat',

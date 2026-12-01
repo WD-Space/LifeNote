@@ -6,7 +6,7 @@ import 'local_bridge.dart';
 bool get available => false;
 
 Future<List<LocalMediaRef>> pickMediaLocal(
-        {bool allowVideo = true, int maxCount = 9}) async =>
+        {bool allowVideo = true, bool videoOnly = false, int maxCount = 9}) async =>
     const [];
 
 Future<List<int>?> readLocalMedia(String ref) async => null;
@@ -26,6 +26,15 @@ Future<void> deleteLocalMedia(String ref) async {}
 
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async =>
     null;
+
+Future<Map<String, dynamic>> httpRequest({
+  required String method,
+  required String url,
+  required Map<String, String> headers,
+  required String body,
+  int timeoutMs = 60000,
+}) async =>
+    {'error': '当前平台不支持原生 HTTP 桥'};
 
 Future<bool> netOnline() async => true;
 

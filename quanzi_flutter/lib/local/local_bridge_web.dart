@@ -28,11 +28,12 @@ Future<Map<String, dynamic>> _call(String method,
 }
 
 Future<List<LocalMediaRef>> pickMediaLocal(
-    {bool allowVideo = true, int maxCount = 9}) async {
+    {bool allowVideo = true, bool videoOnly = false, int maxCount = 9}) async {
   if (!available) return const [];
   try {
     final res = await _call('pickMediaLocal', {
       'allowVideo': allowVideo,
+      'videoOnly': videoOnly,
       'maxCount': maxCount,
     });
     final items = res['items'];
@@ -142,6 +143,27 @@ Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async {
     return LocalMediaRef.fromJson(res);
   } catch (_) {
     return null;
+  }
+}
+
+Future<Map<String, dynamic>> httpRequest({
+  required String method,
+  required String url,
+  required Map<String, String> headers,
+  required String body,
+  int timeoutMs = 60000,
+}) async {
+  if (!available) return {'error': '本地桥不可用'};
+  try {
+    return await _call('httpRequest', {
+      'method': method,
+      'url': url,
+      'headers': headers,
+      'body': body,
+      'timeoutMs': timeoutMs,
+    });
+  } catch (e) {
+    return {'error': e.toString().replaceFirst(RegExp(r'^.*?:\s*'), '')};
   }
 }
 
