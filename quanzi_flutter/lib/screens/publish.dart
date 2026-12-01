@@ -110,6 +110,9 @@ class _PublishState extends State<Publish> {
   /// 媒体区视图：false=一行横滑（默认，小红书移动端式）/ true=平铺宫格。
   bool _gridMode = false;
 
+  /// 桌面右侧预览：note=笔记预览 / cover=封面预览（小红书创作服务平台式）。
+  String _previewTab = 'note';
+
   /// 平铺宫格的滚动条控制器（thumbVisibility 必须有显式 controller）。
   final ScrollController _gridScrollCtl = ScrollController();
 
@@ -788,24 +791,56 @@ class _PublishState extends State<Publish> {
               if (_kind == 'text') _textEntryCard() else _mediaSection(),
               if (_kind == 'video') _videoCoverCard(),
               const SizedBox(height: kSpace4),
-              TextField(
-                controller: _titleCtl,
-                decoration: InputDecoration(
-                  hintText: _kind == 'app'
-                      ? '给你的应用起个名字~'
-                      : '填一个好标题会更受欢迎~',
-                  hintStyle: const TextStyle(
-                      color: kPlaceholder,
-                      fontWeight: FontWeight.normal,
-                      fontSize: kFontLg),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-                style: const TextStyle(
-                    fontSize: kFontLg,
-                    fontWeight: FontWeight.bold,
-                    color: kText),
+              // 标题 + 右侧「智能标题」胶囊（小红书创作平台式，紧贴标题行）
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _titleCtl,
+                      decoration: InputDecoration(
+                        hintText: _kind == 'app'
+                            ? '给你的应用起个名字~'
+                            : '填写标题会有更多赞哦',
+                        hintStyle: const TextStyle(
+                            color: kPlaceholder,
+                            fontWeight: FontWeight.normal,
+                            fontSize: kFontLg),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      style: const TextStyle(
+                          fontSize: kFontLg,
+                          fontWeight: FontWeight.bold,
+                          color: kText),
+                    ),
+                  ),
+                  const SizedBox(width: kSpace2),
+                  QPressable(
+                    onTap: _aiBusy ? null : _aiTitle,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: kBg,
+                        borderRadius: BorderRadius.circular(kRadiusLg),
+                        border: Border.all(color: kLine),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.auto_awesome_rounded,
+                              size: 13, color: kBrand),
+                          const SizedBox(width: 3),
+                          Text(_aiBusy ? '生成中…' : '智能标题',
+                              style: const TextStyle(
+                                  fontSize: kFontXs, color: kText)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: kSpace3),
               TextField(
@@ -824,18 +859,6 @@ class _PublishState extends State<Publish> {
                 ),
                 style: const TextStyle(fontSize: kFontMd, height: 1.6, color: kText),
               ),
-              // 正文实时字数反馈：创作流的即时状态提示
-              if (_bodyCtl.text.trim().isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: kSpace2),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      '${_bodyCtl.text.trim().length} 字',
-                      style: const TextStyle(fontSize: kFontXs, color: kSub),
-                    ),
-                  ),
-                ),
               // 话题紧贴正文（小红书式：文字和 # 标签在一起，不另起工具栏）
               const SizedBox(height: kSpace2),
               SizedBox(
@@ -865,6 +888,24 @@ class _PublishState extends State<Publish> {
                     ),
                   ],
                 ),
+              ),
+              // 话题下方工具行（小红书式：# 话题 / @ 用户 / 表情 + 字数）
+              const SizedBox(height: kSpace2),
+              Row(
+                children: [
+                  QPressable(
+                    onTap: _startCustomTopic,
+                    child: _option(Icons.tag_rounded, '话题'),
+                  ),
+                  const SizedBox(width: kSpace4),
+                  QPressable(
+                    onTap: () => _insertAt('@'),
+                    child: _option(Icons.alternate_email_rounded, '用户'),
+                  ),
+                  const Spacer(),
+                  Text('${_bodyCtl.text.trim().length}/1000',
+                      style: const TextStyle(fontSize: kFontXs, color: kSub)),
+                ],
               ),
               // —— 网站：地址输入 ——
               if (_kind == 'app') ...[
@@ -927,10 +968,6 @@ class _PublishState extends State<Publish> {
                     onTap: _aiBusy ? null : _aiPolish,
                     child: _option(Icons.auto_fix_high_rounded, 'AI 美化'),
                   ),
-                  QPressable(
-                    onTap: _aiBusy ? null : _aiTitle,
-                    child: _option(Icons.auto_awesome_rounded, 'AI 标题'),
-                  ),
                 ],
               ),
               // AI 覆盖正文后的撤销入口
@@ -984,12 +1021,19 @@ class _PublishState extends State<Publish> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('笔记预览',
-              style: TextStyle(
-                  fontSize: kFontMd, fontWeight: FontWeight.bold, color: kText)),
+          // 小红书创作平台式：笔记预览 / 封面预览 切换
+          Row(
+            children: [
+              _previewTabButton('note', '笔记预览'),
+              const SizedBox(width: kSpace2),
+              _previewTabButton('cover', '封面预览'),
+            ],
+          ),
           const SizedBox(height: kSpace3),
           Expanded(
-            child: Center(
+            child: _previewTab == 'cover'
+                ? _coverPreview(cover, title, isVideo)
+                : Center(
               child: Container(
                 width: 300,
                 height: 620,
@@ -1082,6 +1126,101 @@ class _PublishState extends State<Publish> {
           Text('$_mediaCount 个媒体 · ${_scope == 'local' ? '仅本机' : '发布到广场'}',
               style: const TextStyle(fontSize: kFontXs, color: kSub)),
         ],
+      ),
+    );
+  }
+
+  /// 封面预览：3:4 封面卡（小红书封面预览 tab），标题叠在底部。
+  Widget _coverPreview(Widget? cover, String title, bool isVideo) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 260,
+            height: 347,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(kRadiusMd),
+              boxShadow: [
+                BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.10),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6)),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                cover ??
+                    Container(
+                      color: kBrandSoft,
+                      alignment: Alignment.center,
+                      child: Icon(
+                          isVideo
+                              ? Icons.video_library_outlined
+                              : Icons.image_outlined,
+                          size: 48,
+                          color: kBrand),
+                    ),
+                if (isVideo)
+                  const Center(
+                    child: Icon(Icons.play_circle_fill_rounded,
+                        color: Colors.white70, size: 48),
+                  ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(kSpace3),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.72),
+                        ],
+                      ),
+                    ),
+                    child: Text(
+                      title.isEmpty ? '封面标题' : title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: kFontLg,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: kSpace3),
+          const Text('推荐 3:4 竖版封面，发布后按此图展示',
+              style: TextStyle(fontSize: kFontXs, color: kSub)),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewTabButton(String value, String label) {
+    final on = _previewTab == value;
+    return QPressable(
+      onTap: () => setState(() => _previewTab = value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: kSpace3, vertical: 6),
+        decoration: BoxDecoration(
+          color: on ? kText : kField,
+          borderRadius: BorderRadius.circular(kRadiusLg),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: kFontSm,
+                fontWeight: on ? FontWeight.bold : FontWeight.normal,
+                color: on ? Colors.white : kSub)),
       ),
     );
   }
@@ -1543,31 +1682,73 @@ class _PublishState extends State<Publish> {
   }
 
   /// 空状态：一条宽大的添加入口。
+  /// 空状态：小红书创作平台式大面板（图标 + 说明 + 主按钮 + 文字配图入口）。
+  /// 仅「上传图文 / 上传视频 / 网站」用；写长文走 _textEntryCard。
   Widget _addCellWide(bool isApp) {
-    return QPressable(
-      onTap: _pickMedia,
-      child: Container(
-        height: 104,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: kBrandSoft,
-          borderRadius: BorderRadius.circular(kRadiusMd),
-          border: Border.all(color: kBrand.withValues(alpha: 0.24)),
-        ),
-        alignment: Alignment.center,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.add_photo_alternate_outlined,
-                color: kBrand, size: 28),
-            const SizedBox(height: kSpace2),
-            Text(isApp ? '添加介绍图片 / 视频' : '添加图片 / 视频',
-                style: const TextStyle(color: kBrand, fontSize: kFontXs)),
-            const SizedBox(height: kSpace1),
-            const Text('图片 ≤10MB，视频 ≤30MB',
-                style: TextStyle(color: kSub, fontSize: kFontXs)),
-          ],
-        ),
+    final isVideo = _kind == 'video';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: kSpace6, horizontal: kSpace4),
+      decoration: BoxDecoration(
+        color: kField,
+        borderRadius: BorderRadius.circular(kRadiusMd),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isVideo
+                ? Icons.video_library_outlined
+                : Icons.add_photo_alternate_outlined,
+            size: 52,
+            color: kSub.withValues(alpha: 0.55),
+          ),
+          const SizedBox(height: kSpace3),
+          Text(
+            isVideo
+                ? '上传视频，或点击右侧开始创作'
+                : (isApp
+                    ? '上传介绍图片，或写文字生成图片'
+                    : '上传图片，或写文字生成图片'),
+            style: const TextStyle(fontSize: kFontSm, color: kSub),
+          ),
+          const SizedBox(height: kSpace3),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: kSpace2,
+            children: [
+              QPrimaryButton(
+                isVideo ? '上传视频' : '上传图片',
+                onTap: _pickMedia,
+                expand: false,
+                height: 38,
+              ),
+              QPressable(
+                onTap: _textToImage,
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: kSpace3),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(19),
+                    border: Border.all(color: kLine),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.auto_awesome_rounded,
+                          size: 15, color: kBrand),
+                      const SizedBox(width: kSpace1),
+                      Text('文字配图',
+                          style: const TextStyle(
+                              fontSize: kFontSm, color: kText)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1711,15 +1892,18 @@ class _PublishState extends State<Publish> {
   }
 
   /// 「# 自定义」：插入一个 #，光标停在后面直接输入自己的话题。
-  void _startCustomTopic() {
+  void _startCustomTopic() => _insertAt('#');
+
+  /// 把单个字符插到正文光标处（@ 用户 / 自定义话题共用）。
+  void _insertAt(String ch) {
     final ctl = _bodyCtl;
     final sel = ctl.selection;
     final start = sel.start.clamp(0, ctl.text.length);
     final end = sel.end.clamp(start, ctl.text.length);
-    final next = ctl.text.replaceRange(start, end, '#');
+    final next = ctl.text.replaceRange(start, end, ch);
     ctl.value = TextEditingValue(
       text: next,
-      selection: TextSelection.collapsed(offset: start + 1),
+      selection: TextSelection.collapsed(offset: start + ch.length),
     );
   }
 

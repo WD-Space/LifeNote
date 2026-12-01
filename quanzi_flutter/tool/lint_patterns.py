@@ -289,6 +289,14 @@ def collect() -> list[dict]:
         "_setScope('local')" not in publish_src,
         "仅本机发布入口被删，单机优先能力丢失",
     ))
+    # 小红书创作平台：空状态大卡片 + 预览双 tab + 智能标题紧贴标题行
+    out.append(rule(
+        "publish_xhs_details_lost",
+        "文字配图" not in publish_src or
+        "_previewTabButton('cover'" not in publish_src or
+        "智能标题" not in publish_src,
+        "小红书式发布细节回退：空状态文字配图 / 封面预览 tab / 智能标题入口被删",
+    ))
 
     return out
 
