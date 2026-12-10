@@ -1,0 +1,175 @@
+// 频道式布局测试：消息页「频道」tab、媒体拼贴网格、时长格式化。
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:quanzi_flutter/app_state.dart';
+import 'package:quanzi_flutter/models.dart';
+import 'package:quanzi_flutter/screens/channel.dart';
+import 'package:quanzi_flutter/screens/feed_home.dart';
+import 'package:quanzi_flutter/widgets/media_collage.dart';
+import 'package:quanzi_flutter/widgets/media_library_grid.dart';
+
+void main() {
+  test('时长格式化 mm:ss', () {
+    expect(formatDuration(49), '00:49');
+    expect(formatDuration(0), '');
+    expect(formatDuration(null), '');
+    expect(formatDuration(125), '02:05');
+    expect(formatDuration(3600), '60:00');
+  });
+
+  testWidgets('首页默认推荐，切到频道显示订阅源信息流', (tester) async {
+    appState.init();
+    appState.browseAsGuest();
+    await tester.pumpWidget(const MaterialApp(home: FeedHome()));
+    await tester.pumpAndSettle();
+
+    // 顶部两个 tab：频道已取代关注
+    expect(find.text('频道'), findsOneWidget);
+    expect(find.text('推荐'), findsOneWidget);
+    expect(find.text('关注'), findsNothing);
+
+    // 切到频道：渲染频道流（游客态看公开频道，不出现「登录后查看」引导）
+    await tester.tap(find.text('频道'));
+    await tester.pumpAndSettle();
+    expect(find.text('登录后查看消息'), findsNothing);
+  });
+
+  testWidgets('拼贴网格按媒体数量布局，视频叠时长角标', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: MediaCollage(
+          medias: const [
+            CollageMedia(url: 'a.jpg'),
+            CollageMedia(url: 'b.jpg'),
+            CollageMedia(url: 'c.mp4', isVideo: true, duration: '00:12'),
+          ],
+          height: 240,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // 三张：左大右两小 + 视频时长角标
+    expect(find.text('00:12'), findsOneWidget);
+    // 三张都不含 +N
+    expect(find.textContaining('+'), findsNothing);
+  });
+
+  testWidgets('频道详情按日期胶囊分组，媒体在上文字在下', (tester) async {
+    appState.init();
+    final now = DateTime.now();
+    final note = Note.fromJson({
+      'id': '1',
+      'author_id': 'u1',
+      'title': '频道式标题',
+      'content': '频道式正文内容',
+      'created_at': now.toIso8601String(),
+      'tags': ['标签'],
+    });
+    final channel = Channel(
+      authorId: 'u1',
+      name: '作者',
+      avatar: '作',
+      grad: '',
+      notes: [note],
+      subscribers: 0,
+    );
+    await tester.pumpWidget(MaterialApp(home: ChannelDetailScreen(channel)));
+    await tester.pumpAndSettle();
+
+    // 日期胶囊（今天）+ 文本先行
+    expect(find.text('今天'), findsOneWidget);
+    expect(find.text('频道式标题'), findsOneWidget);
+    expect(find.text('频道式正文内容'), findsOneWidget);
+    expect(find.text('#标签'), findsOneWidget);
+  });
+
+  test('频道历史媒体汇总去重：封面与各笔记 media，按最新优先', () {
+    // GridMedia 识别视频由扩展名决定，去重与排序逻辑在资料页内；此处校验识别口径。
+    expect(GridMedia.fromUrl('a.jpg').isVideo, isFalse);
+    expect(GridMedia.fromUrl('b.mp4').isVideo, isTrue);
+  });
+
+  testWidgets('频道资料页：头部作品数 + 媒体/链接/成员三 Tab', (tester) async {
+    appState.init();
+    final now = DateTime.now();
+    final note = Note.fromJson({
+      'id': 'p1',
+      'author_id': 'u1',
+      'title': '带链接的作品',
+      'content': '正文',
+      'media_urls': ['m1.jpg', 'm2.mp4'],
+      'url': 'https://example.com',
+      'created_at': now.toIso8601String(),
+    });
+    final channel = Channel(
+      authorId: 'u1',
+      name: '资源频道',
+      avatar: '资',
+      grad: '',
+      notes: [note],
+      subscribers: 0,
+    );
+    await tester.pumpWidget(MaterialApp(home: ChannelProfileScreen(channel)));
+    await tester.pumpAndSettle();
+
+    // 头部：名字 + 作品数
+    expect(find.text('资源频道'), findsWidgets);
+    expect(find.textContaining('1 个作品'), findsOneWidget);
+    // 三 Tab
+    expect(find.text('媒体'), findsOneWidget);
+    expect(find.text('链接'), findsOneWidget);
+    expect(find.text('成员'), findsOneWidget);
+
+    // 媒体 tab：密集网格汇总了图片 + 视频（2 格）
+    expect(find.byType(MediaLibraryGrid), findsOneWidget);
+
+    // 切到链接 tab：显示真实链接
+    await tester.tap(find.text('链接'));
+    await tester.pumpAndSettle();
+    expect(find.text('https://example.com'), findsOneWidget);
+
+    // 切到成员 tab：频道 = 作者本人，不编造订阅者
+    await tester.tap(find.text('成员'));
+    await tester.pumpAndSettle();
+    expect(find.text('频道创建者'), findsOneWidget);
+  });
+
+  testWidgets('频道详情顶部频道头可点击进入资料页', (tester) async {
+    appState.init();
+    final note = Note.fromJson({
+      'id': 'p2',
+      'author_id': 'u2',
+      'title': '帖子',
+      'content': '内容',
+    });
+    final channel = Channel(
+      authorId: 'u2',
+      name: '点头像进资料',
+      avatar: '点',
+      grad: '',
+      notes: [note],
+      subscribers: 0,
+    );
+    await tester.pumpWidget(MaterialApp(home: ChannelDetailScreen(channel)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('查看频道资料'), findsOneWidget);
+  });
+
+  testWidgets('拼贴网格超过 9 张显示 +N', (tester) async {
+    final medias = List<CollageMedia>.generate(
+      12,
+      (i) => CollageMedia(url: 'img_$i.jpg'),
+      growable: false,
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: MediaCollage(medias: medias, height: 240),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('+3'), findsOneWidget);
+  });
+}

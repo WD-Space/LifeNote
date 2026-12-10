@@ -55,9 +55,23 @@ def collect() -> list[dict]:
     bridge_web = read("lib/local/local_bridge_web.dart")
     outbox_src = read("lib/local/outbox.dart")
     ai_settings = read("lib/screens/ai_settings.dart")
+    channel_src = read("lib/screens/channel.dart")
+    app_shell_src = read("lib/app_shell.dart")
+    message_src = read("lib/screens/message.dart")
+    discover_src = read("lib/screens/discover.dart")
+    collage_src = read("lib/widgets/media_collage.dart")
     ai_writing = read("lib/services/ai_writing_service.dart")
     ai_client = read("lib/services/ai_client.dart")
     ai_config_src = read("lib/services/ai_config.dart")
+    brand_src = "\n".join(read(p) for p in (
+        "pubspec.yaml", "web/index.html", "web/manifest.json",
+        "lib/main.dart", "lib/app_shell.dart", "lib/screens/settings.dart",
+        "lib/screens/auth.dart", "lib/screens/ai_settings.dart",
+        "lib/screens/message.dart", "lib/screens/site_blocked.dart",
+        "lib/screens/legal.dart", "lib/widgets/text_card_canvas.dart",
+        "lib/services/ai_writing_service.dart",
+        "tool/macos_wrapper/Info.plist", "tool/macos_wrapper/main.swift",
+    ))
 
     out: list[dict] = []
     out.append(rule(
@@ -263,6 +277,12 @@ def collect() -> list[dict]:
         "appState.push('aiSettings')" not in publish_src,
         "发布页 AI 未配置时没引导到设置页，用户不知道去哪配置",
     ))
+    # 用户可见品牌必须统一为「生活笔记」，旧名只允许留在内部标识/数据目录
+    out.append(rule(
+        "old_brand_visible",
+        "圈子" in brand_src,
+        "用户可见位置仍残留旧品牌「圈子」，应统一为「生活笔记」",
+    ))
     # 上传路径必须支持幂等键：断网补传去重
     out.append(rule(
         "upload_not_idempotent",
@@ -329,6 +349,70 @@ def collect() -> list[dict]:
         "_previewTabButton('cover'" not in publish_src or
         "智能标题" not in publish_src,
         "小红书式发布细节回退：空状态文字配图 / 封面预览 tab / 智能标题入口被删",
+    ))
+
+    # 频道式布局：首页「关注」位已升级为「频道」tab（对齐 TG 的订阅源信息流）
+    out.append(rule(
+        "channel_tab_lost",
+        "labels: const ['频道', '推荐']" not in feed or
+        "return const ChannelScreen();" not in feed,
+        "首页「频道」tab 被删或没有渲染频道流，订阅源入口丢失",
+    ))
+    out.append(rule(
+        "channel_follow_lost",
+        "_toggleFollow(" not in channel_src or
+        "CloudRepo.setFollow(" not in channel_src,
+        "频道关注动作被删，应写真实 follows 表",
+    ))
+    out.append(rule(
+        "channel_duplicate_in_discover",
+        "ChannelScreen" in discover_src,
+        "频道重复出现在发现页：发现应专注 Agent 应用，频道只在首页",
+    ))
+    out.append(rule(
+        "message_focus_lost",
+        "const ChannelScreen()" in message_src,
+        "频道混入了消息页：消息应专注人与人的对话与通知",
+    ))
+    out.append(rule(
+        "channel_collage_lost",
+        "class MediaCollage" not in collage_src or
+        "MediaCollage(" not in channel_src,
+        "频道媒体拼贴网格被删",
+    ))
+    out.append(rule(
+        "channel_date_pill_lost",
+        "_datePill(" not in channel_src,
+        "频道日期胶囊分组被删",
+    ))
+    # 频道资料页（媒体库）：频道头可点入、路由注册、密集网格、三 Tab 不得回归。
+    out.append(rule(
+        "channel_profile_lost",
+        "class ChannelProfileScreen" not in channel_src or
+        "MediaLibraryGrid(" not in channel_src,
+        "频道资料页媒体库被删",
+    ))
+    out.append(rule(
+        "channel_profile_route_lost",
+        "case 'channelProfile'" not in app_shell_src,
+        "频道资料页路由未注册",
+    ))
+    out.append(rule(
+        "channel_profile_header_lost",
+        "'channelProfile', c" not in channel_src,
+        "频道详情顶部频道头无法进入资料页",
+    ))
+    out.append(rule(
+        "channel_media_duration_fabricated",
+        "00:00" in channel_src or "'00:" in channel_src,
+        "频道媒体库时长角标疑似写死假数据，应读真实时长",
+    ))
+    # 首页频道 tab 必须是公开内容流，不得退回「一人一行」的作者列表。
+    out.append(rule(
+        "channel_feed_not_author_list",
+        "ChannelFeed(notes: _notes, showChannelIdentity: true)" not in channel_src or
+        "_channelTile(" in channel_src,
+        "首页频道 tab 退回作者列表，应直接铺公开内容流",
     ))
 
     return out

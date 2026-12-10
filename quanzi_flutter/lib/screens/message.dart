@@ -101,7 +101,7 @@ class _MessageScreenState extends State<MessageScreen> {
               status: QViewStatus.noAuth,
               icon: Icons.chat_bubble_outline_rounded,
               title: '登录后查看消息',
-              desc: '登录圈子后，私信和互动会显示在这里',
+              desc: '登录生活笔记后，私信和互动会显示在这里',
               actionText: '去登录',
               onAction: () => appState.push('login'),
             )

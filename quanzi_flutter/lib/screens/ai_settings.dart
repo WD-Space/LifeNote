@@ -213,7 +213,7 @@ class _AiSettingsState extends State<AiSettings> {
                               color: kText)),
                       SizedBox(height: 4),
                       Text('智能标题 / AI 帮写 / AI 美化都走这里配置的模型。'
-                          '地址、密钥只保存在本机应用数据，不会上传到圈子服务器。',
+                          '地址、密钥只保存在本机应用数据，不会上传到生活笔记服务器。',
                           style: TextStyle(
                               fontSize: kFontXs, color: kSub, height: 1.6)),
                     ],

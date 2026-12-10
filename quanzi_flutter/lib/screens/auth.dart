@@ -277,7 +277,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Icon(Icons.favorite_rounded, color: Colors.white, size: 40),
           ),
           const SizedBox(height: 18),
-          const Text('圈子',
+          const Text('生活笔记',
               textAlign: TextAlign.center,
               style: TextStyle(
                   fontSize: 27,
@@ -684,7 +684,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   ),
                   const SizedBox(height: kSpace5),
                   QPrimaryButton(
-                    count >= 3 ? '进入圈子' : '完成（已选 $count/5，至少 3 个）',
+                    count >= 3 ? '进入生活笔记' : '完成（已选 $count/5，至少 3 个）',
                     onTap: count >= 3
                         ? () => appState.finishOnboarding(picks.toList())
                         : null,
@@ -735,7 +735,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ),
               const SizedBox(height: kSpace4),
               const Text(
-                '欢迎来到圈子',
+                '欢迎来到生活笔记',
                 style: TextStyle(
                   fontSize: kFontDisplay,
                   fontWeight: FontWeight.bold,

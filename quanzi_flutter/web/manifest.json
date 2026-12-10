@@ -1,11 +1,11 @@
 {
-    "name": "quanzi_flutter",
-    "short_name": "quanzi_flutter",
+    "name": "生活笔记",
+    "short_name": "生活笔记",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "生活笔记 · 记录真实生活，找到同频的人。",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

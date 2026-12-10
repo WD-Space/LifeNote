@@ -35,13 +35,13 @@ class _SettingsState extends State<Settings> {
   void _about() {
     qAlert(
       context,
-      title: '关于圈子',
+      title: '关于生活笔记',
       icon: Icons.favorite_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            '圈子 · 找到同频的人',
+            '生活笔记 · 找到同频的人',
             style: TextStyle(fontSize: kFontBody, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: kSpace2),
@@ -168,7 +168,7 @@ class _SettingsState extends State<Settings> {
                 ),
                 QListTile(
                   icon: Icons.info_outline_rounded,
-                  title: '关于圈子',
+                  title: '关于生活笔记',
                   divider: false,
                   onTap: _about,
                 ),
@@ -226,7 +226,7 @@ class _SettingsState extends State<Settings> {
           const SizedBox(height: 24),
           const Center(
             child: Text(
-              '圈子 v1.0.0',
+              '生活笔记 v1.0.0',
               style: TextStyle(fontSize: kFontXs, color: kSub),
             ),
           ),

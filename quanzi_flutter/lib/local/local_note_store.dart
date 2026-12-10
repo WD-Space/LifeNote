@@ -254,6 +254,7 @@ class LocalNoteStore {
       'media': urls,
       'media_urls': urls,
       'status': n.status == 'local' ? 'approved' : n.status,
+      'created_at': n.createdAt.toIso8601String(),
     });
   }
 }

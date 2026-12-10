@@ -7,6 +7,7 @@ import 'screens/auth.dart';
 import 'screens/feed_home.dart';
 import 'screens/discover.dart';
 import 'screens/message.dart';
+import 'screens/channel.dart';
 import 'screens/profile.dart';
 import 'screens/note_detail.dart';
 import 'screens/publish.dart';
@@ -72,6 +73,10 @@ Widget _buildPage(PageState p) {
       return const ProfileScreen();
     case 'noteDetail':
       return NoteDetail(p.args as String);
+    case 'channelDetail':
+      return ChannelDetailScreen(p.args as Channel);
+    case 'channelProfile':
+      return ChannelProfileScreen(p.args as Channel);
     case 'publish':
       return Publish(
         edit: p.args is Note ? p.args as Note : null,
@@ -333,7 +338,7 @@ class HomeShell extends StatelessWidget {
                     color: Colors.white, size: 17),
               ),
               const SizedBox(width: kSpace2),
-              const Text('圈子',
+              const Text('生活笔记',
                   style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
@@ -766,7 +771,7 @@ class QBootSplash extends StatelessWidget {
             ),
             const SizedBox(height: kSpace5),
             const Text(
-              '圈子',
+              '生活笔记',
               style: TextStyle(
                 fontSize: kFontXl,
                 fontWeight: FontWeight.bold,

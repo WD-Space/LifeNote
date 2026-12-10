@@ -221,7 +221,7 @@ class TextCardView extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '$author · 圈子',
+                        '$author · 生活笔记',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11.5, color: t.authorColor),

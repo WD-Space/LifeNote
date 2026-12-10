@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 Quanzi macOS 壳 AppIcon.icns 的 1024 主图。
+"""生成 生活笔记 macOS 壳 AppIcon.icns 的 1024 主图。
 设计：Big Sur 风格圆角矩形 + 品牌橙渐变(#FF7A45→#F2541B) + 白色「圈」环 + 中心圆点。
 """
 from PIL import Image, ImageDraw

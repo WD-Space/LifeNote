@@ -53,6 +53,8 @@ class Note {
   final String status;
   /// 审核备注（拒绝理由等）
   final String? reviewNote;
+  /// 发布时间（频道视图按日期胶囊分组用；老数据可能为空）。
+  final DateTime? createdAt;
   Note.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         authorId = j['author_id'],
@@ -76,7 +78,14 @@ class Note {
         mediaPaths = List<String>.from(j['media'] ?? []),
         mediaUrls = List<String>.from(j['media_urls'] ?? []),
         status = j['status'] ?? 'approved',
-        reviewNote = j['review_note'];
+        reviewNote = j['review_note'],
+        createdAt = _parseCreated(j['created_at'] ?? j['createdAt']);
+  static DateTime? _parseCreated(Object? v) {
+    if (v == null) return null;
+    if (v is DateTime) return v;
+    final t = DateTime.tryParse(v.toString());
+    return t?.toLocal();
+  }
   bool get isPending => status == 'pending';
   bool get isRejected => status == 'rejected';
   bool get isVideo => kind == 'video';

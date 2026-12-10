@@ -64,7 +64,7 @@ class AiWritingService {
       if (tags.isNotEmpty) '话题：${tags.join(' ')}',
     ].join('\n');
     final text = await _chat(
-      '你是生活社区「圈子」的文案助手。根据用户给出的信息写 3 条笔记正文候选：'
+      '你是生活社区「生活笔记」的文案助手。根据用户给出的信息写 3 条笔记正文候选：'
       '口语化、真诚、不夸张，每条 30~80 字，可以自然带 1 个话题标签。'
       '只输出 JSON 数组，格式：["文案1","文案2","文案3"]，不要任何解释。',
       user.isEmpty ? '帮我写一条日常分享的笔记正文，主题自拟' : user,
@@ -91,7 +91,7 @@ class AiWritingService {
       if (content != null && content.isNotEmpty) '正文：$content',
     ].join('\n');
     return _chat(
-      '你是生活社区「圈子」的起名助手。根据内容起 1 个笔记标题：'
+      '你是生活社区「生活笔记」的起名助手。根据内容起 1 个笔记标题：'
       '15 字以内、有画面感、不标题党、不用感叹号堆叠。只输出标题本身。',
       user.isEmpty ? '帮我给一条日常分享笔记起个标题' : user,
     );

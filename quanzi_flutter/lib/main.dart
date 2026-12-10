@@ -51,7 +51,7 @@ class QuanziApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '圈子',
+      title: '生活笔记',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,

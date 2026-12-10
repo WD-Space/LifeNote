@@ -229,7 +229,7 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         let kindLabel = videoOnly ? "视频" : (allowVideo ? "图片 / 视频" : "图片")
-        panel.message = "选择要导入圈子的\(kindLabel)（最多 \(maxCount) 个，超出的不会导入）"
+        panel.message = "选择要导入生活笔记的\(kindLabel)（最多 \(maxCount) 个，超出的不会导入）"
         if videoOnly {
             panel.allowedContentTypes = [.movie]
         } else if allowVideo {
@@ -664,7 +664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "圈子"
+        window.title = "生活笔记"
         window.center()
         window.contentView = webView
         window.makeKeyAndOrderFront(nil)
@@ -672,7 +672,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let useLocal = ProcessInfo.processInfo.environment["QZ_LOCAL"] == "1"
         let url = URL(string: useLocal ? Self.localURL : Self.onlineURL)!
-        webView.load(URLRequest(url: url))
+        // 主文档必须拿线上最新的 index.html：默认 cachePolicy 会命中 WKWebView 的
+        // HTTP 缓存，把旧构建号的页面喂回来，页面里的「构建号变了就自愈」脚本
+        // 也就没机会跑（表现正是改了代码界面不变）。只影响这一次主文档请求，
+        // 不动 cookie / 云登录态；后续子资源仍走页面自身的 SW + Cache Storage 自愈。
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                timeoutInterval: 30))
 
         startNetworkMonitor()
     }
@@ -699,7 +704,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "退出圈子",
+        appMenu.addItem(withTitle: "退出生活笔记",
                         action: #selector(NSApplication.terminate(_:)),
                         keyEquivalent: "q")
         appItem.submenu = appMenu

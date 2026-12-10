@@ -66,7 +66,7 @@ class _SiteBlockedScreenState extends State<SiteBlockedScreen> {
                 ),
                 const SizedBox(height: kSpace2),
                 const Text(
-                  '圈子目前只在授权站点内开放访问。\n如果你需要接入，请联系运营方添加域名。',
+                  '生活笔记目前只在授权站点内开放访问。\n如果你需要接入，请联系运营方添加域名。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: kFontSm,

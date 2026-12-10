@@ -7,6 +7,7 @@ import '../cloud_health.dart';
 import '../cloud_repo.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'channel.dart';
 import '../widgets/waterfall.dart';
 
 class FeedHome extends StatefulWidget {
@@ -16,7 +17,7 @@ class FeedHome extends StatefulWidget {
 }
 
 class _FeedHomeState extends State<FeedHome> {
-  int _tab = 1; // 0 关注 / 1 推荐
+  int _tab = 1; // 0 频道（订阅源信息流）/ 1 推荐（小红书式瀑布流）
   List<Note> _notes = [];
   bool _loading = true;
   /// 关注/推荐可快速来回切；只有最后一次请求的结果允许写入。
@@ -117,7 +118,7 @@ class _FeedHomeState extends State<FeedHome> {
         toolbarHeight: 50,
         centerTitle: true,
         title: QSegmentTab(
-          labels: const ['关注', '推荐'],
+          labels: const ['频道', '推荐'],
           index: _tab,
           onChanged: _switchTab,
         ),
@@ -192,6 +193,8 @@ class _FeedHomeState extends State<FeedHome> {
   }
 
   Widget _body() {
+    // 频道 tab：订阅源的信息流（按作者聚合，可关注，点进看完整帖子流）
+    if (_tab == 0) return const ChannelScreen();
     if (_loading && _notes.isEmpty) return const QSkeletonFeed();
     if (_notes.isEmpty) return _emptyState();
     return NotificationListener<ScrollNotification>(
