@@ -1,4 +1,4 @@
-/// 频道页：订阅源的信息流，按作者聚合成频道。
+/// 频道页：首页只展示频道目录，进入频道后才展示消息流。
 /// 入口：消息页右上角 + 号 → 圈子广场 → 加入圈子 → 话题流。
 ///
 /// 借鉴 Telegram 频道帖的信息设计（这是我们要吸收的部分，不是内容）：
@@ -33,7 +33,7 @@ class ChannelScreen extends StatefulWidget {
   State<ChannelScreen> createState() => _ChannelScreenState();
 }
 
-/// 一个频道 = 一个作者 + 其真实笔记。
+/// 一个频道目录项及其历史消息。
 class Channel {
   final String authorId;
   final String name;
@@ -98,30 +98,166 @@ class _ChannelScreenState extends State<ChannelScreen> {
   Widget build(BuildContext context) {
     if (_loading) {
       return const QStateView(
-          status: QViewStatus.loading, skeleton: QSkeletonList());
-    }
-    if (_notes.isEmpty) {
-      return const QStateView(
-        status: QViewStatus.empty,
-        icon: Icons.today_rounded,
-        title: '还没有频道内容',
-        desc: '发布作品后，公开内容会出现在这里',
+        status: QViewStatus.loading,
+        skeleton: QSkeletonList(),
       );
     }
-    // 首页频道 tab = 公开频道内容流：直接铺一条条帖子（对齐 TG 频道信息流），
-    // 不再按作者聚合成「一人一行」的列表。每条帖子带频道身份，点进资料页看媒体库。
+    final channels = _groupChannels(_notes);
     return RefreshIndicator(
       color: kBrand,
       onRefresh: _load,
-      // ChannelFeed 是不可滚动的 Column；必须放进 ListView 才能长内容滚动。
       child: ListView(
         padding: const EdgeInsets.fromLTRB(kSpace3, kSpace2, kSpace3, kSpace6),
-        children: [ChannelFeed(notes: _notes, showChannelIdentity: true)],
+        children: [ChannelDirectory(channels: channels)],
       ),
     );
   }
 
+  List<Channel> _groupChannels(List<Note> notes) {
+    final grouped = <String, List<Note>>{};
+    for (final note in notes) {
+      grouped.putIfAbsent(note.authorId, () => []).add(note);
+    }
+    final channels = grouped.entries.map((entry) {
+      final items = entry.value
+        ..sort(
+          (a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0).compareTo(
+            a.createdAt?.millisecondsSinceEpoch ?? 0,
+          ),
+        );
+      final first = items.first;
+      return Channel(
+        authorId: entry.key,
+        name: authorNameOf(first),
+        avatar: authorAvatarOf(first),
+        grad: authorGradOf(first),
+        notes: items,
+        subscribers: 0,
+      );
+    }).toList();
+    channels.sort(
+      (a, b) => (b.notes.first.createdAt?.millisecondsSinceEpoch ?? 0)
+          .compareTo(a.notes.first.createdAt?.millisecondsSinceEpoch ?? 0),
+    );
+    return channels;
+  }
+}
 
+/// 首页频道目录：只展示频道身份、最新消息摘要和作品数量，不直接铺开频道消息。
+class ChannelDirectory extends StatelessWidget {
+  final List<Channel> channels;
+
+  const ChannelDirectory({super.key, required this.channels});
+
+  @override
+  Widget build(BuildContext context) {
+    if (channels.isEmpty) {
+      return const QStateView(
+        status: QViewStatus.empty,
+        icon: Icons.forum_outlined,
+        title: '还没有频道',
+        desc: '创建频道或发布内容后，会出现在这里',
+      );
+    }
+    return Column(
+      children: channels.map((channel) {
+        final latest = channel.notes.isEmpty ? null : channel.notes.first;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: kSpace2),
+          child: QPressable(
+            onTap: () => appState.push('channelDetail', channel),
+            child: Container(
+              padding: const EdgeInsets.all(kSpace3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(kRadiusMd),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Avatar(channel.avatar, channel.grad, size: 52),
+                  const SizedBox(width: kSpace3),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                channel.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: kFontBody,
+                                  fontWeight: FontWeight.w700,
+                                  color: kText,
+                                ),
+                              ),
+                            ),
+                            const Icon(
+                              Icons.chevron_right,
+                              size: 18,
+                              color: kSub,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${channel.notes.length} 条消息${channel.subscribers > 0 ? ' · ${channel.subscribers} 位成员' : ''}',
+                          style: const TextStyle(
+                            fontSize: kFontXs,
+                            color: kSub,
+                          ),
+                        ),
+                        if (latest != null &&
+                            (latest.title.isNotEmpty ||
+                                latest.content.isNotEmpty)) ...[
+                          const SizedBox(height: kSpace2),
+                          Text(
+                            latest.title.isNotEmpty
+                                ? latest.title
+                                : latest.content,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: kFontSm,
+                              color: kText,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                        if (latest != null && latest.mediaUrls.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.photo_library_outlined,
+                                size: 14,
+                                color: kBrand,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${latest.mediaUrls.length} 个媒体文件',
+                                style: const TextStyle(
+                                  fontSize: kFontXs,
+                                  color: kBrand,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
 }
 
 /// 频道详情：单个作者的笔记按日期胶囊分组，每条用拼贴网格 + 紧凑文本呈现。
@@ -144,7 +280,12 @@ class _ChannelDetailScreenState extends State<ChannelDetailScreen> {
         color: kBrand,
         onRefresh: () async {},
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(kSpace3, kSpace2, kSpace3, kSpace6),
+          padding: const EdgeInsets.fromLTRB(
+            kSpace3,
+            kSpace2,
+            kSpace3,
+            kSpace6,
+          ),
           children: [
             _channelHeader(c),
             ChannelFeed(notes: c.notes, showChannelIdentity: false),
@@ -173,13 +314,16 @@ class _ChannelDetailScreenState extends State<ChannelDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(c.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: kFontBody,
-                          fontWeight: FontWeight.w700,
-                          color: kText)),
+                  Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: kFontBody,
+                      fontWeight: FontWeight.w700,
+                      color: kText,
+                    ),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     '${c.notes.length} 个作品 · 查看频道资料',
@@ -196,8 +340,8 @@ class _ChannelDetailScreenState extends State<ChannelDetailScreen> {
   }
 }
 
-/// 频道内容流：把一批真实笔记按日期胶囊分组，逐条铺成 TG 频道帖样式。
-/// [showChannelIdentity]=true 时每条帖子顶部带频道身份（首页公开流，点进资料页）。
+/// 频道内容流：把一批真实笔记按日期胶囊分组，逐条铺成 Telegram 频道帖样式。
+/// [showChannelIdentity]=true 仅用于跨频道调试视图；正常首页不展开消息流。
 class ChannelFeed extends StatelessWidget {
   final List<Note> notes;
   final bool showChannelIdentity;
@@ -231,9 +375,11 @@ class ChannelFeed extends StatelessWidget {
     final byLabel = <String, List<Note>>{};
     final order = <String>[];
     final sorted = notes.toList()
-      ..sort((a, b) =>
-          (b.createdAt?.millisecondsSinceEpoch ?? 0)
-              .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0));
+      ..sort(
+        (a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0).compareTo(
+          a.createdAt?.millisecondsSinceEpoch ?? 0,
+        ),
+      );
     for (final n in sorted) {
       final label = _dateLabel(n.createdAt);
       if (!byLabel.containsKey(label)) {
@@ -268,8 +414,10 @@ class ChannelFeed extends StatelessWidget {
           color: const Color(0xFFE8E8EA),
           borderRadius: BorderRadius.circular(99),
         ),
-        child: Text(label,
-            style: const TextStyle(fontSize: kFontXs, color: kSub)),
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: kFontXs, color: kSub),
+        ),
       ),
     );
   }
@@ -285,7 +433,7 @@ class ChannelFeed extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 频道身份条（首页公开流）：头像 + 名字 + 进资料页入口。
+          // 跨频道视图的频道身份条：头像 + 名字 + 进资料页入口。
           if (showChannelIdentity) _identity(n),
           if (showChannelIdentity) const SizedBox(height: kSpace2),
           // 媒体拼贴在上（对齐 Telegram 频道帖：一组图/视频先看到）
@@ -298,18 +446,45 @@ class ChannelFeed extends StatelessWidget {
           // 文字 + 话题紧跟媒体下方
           if (n.title.isNotEmpty) ...[
             const SizedBox(height: kSpace3),
-            Text(n.title,
-                style: const TextStyle(
-                    fontSize: kFontBody,
-                    fontWeight: FontWeight.w600,
-                    height: 1.45,
-                    color: kText)),
+            Text(
+              n.title,
+              style: const TextStyle(
+                fontSize: kFontBody,
+                fontWeight: FontWeight.w600,
+                height: 1.45,
+                color: kText,
+              ),
+            ),
           ],
           if (n.content.trim().isNotEmpty) ...[
             const SizedBox(height: kSpace2),
-            Text(n.content,
-                style: const TextStyle(
-                    fontSize: kFontSm, color: kText, height: 1.6)),
+            Text(
+              n.content,
+              style: const TextStyle(
+                fontSize: kFontSm,
+                color: kText,
+                height: 1.6,
+              ),
+            ),
+          ],
+          if (n.url != null && n.url!.trim().isNotEmpty) ...[
+            const SizedBox(height: kSpace3),
+            _fileAttachment(
+              note: n,
+              attachment: NoteAttachment(
+                name: n.title.isEmpty ? '链接 / 文件' : n.title,
+                url: n.url,
+              ),
+            ),
+          ],
+          if (n.attachments.isNotEmpty) ...[
+            const SizedBox(height: kSpace3),
+            ...n.attachments.map(
+              (attachment) => Padding(
+                padding: const EdgeInsets.only(bottom: kSpace2),
+                child: _fileAttachment(note: n, attachment: attachment),
+              ),
+            ),
           ],
           if (n.tags.isNotEmpty) ...[
             const SizedBox(height: kSpace2),
@@ -323,11 +498,17 @@ class ChannelFeed extends StatelessWidget {
             children: [
               Icon(Icons.favorite_border_rounded, size: 15, color: kSub),
               const SizedBox(width: 4),
-              Text('${n.likes}', style: const TextStyle(fontSize: kFontXs, color: kSub)),
+              Text(
+                '${n.likes}',
+                style: const TextStyle(fontSize: kFontXs, color: kSub),
+              ),
               const SizedBox(width: kSpace3),
               Icon(Icons.chat_bubble_outline_rounded, size: 15, color: kSub),
               const SizedBox(width: 4),
-              Text('${n.comments}', style: const TextStyle(fontSize: kFontXs, color: kSub)),
+              Text(
+                '${n.comments}',
+                style: const TextStyle(fontSize: kFontXs, color: kSub),
+              ),
               const Spacer(),
               Text(
                 n.createdAt == null
@@ -338,6 +519,64 @@ class ChannelFeed extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _fileAttachment({
+    required Note note,
+    required NoteAttachment attachment,
+  }) {
+    return QPressable(
+      onTap: () {
+        if (attachment.url != null && attachment.url!.isNotEmpty) {
+          appState.push('appView', note);
+        } else {
+          appState.showToast('附件保存在当前空间');
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: kSpace3, vertical: 11),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF4FF),
+          borderRadius: BorderRadius.circular(kRadiusXs),
+          border: const Border(left: BorderSide(color: kBrand, width: 3)),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.insert_drive_file_outlined,
+              color: kBrand,
+              size: 24,
+            ),
+            const SizedBox(width: kSpace2),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    attachment.name.isEmpty ? '链接 / 文件' : attachment.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: kFontSm,
+                      fontWeight: FontWeight.w600,
+                      color: kText,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    attachment.url ?? attachment.ref ?? attachment.mimeType,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: kFontXs, color: kSub),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.open_in_new_rounded, size: 18, color: kBrand),
+          ],
+        ),
       ),
     );
   }
@@ -363,11 +602,16 @@ class ChannelFeed extends StatelessWidget {
           Avatar(avatar, grad, size: 36),
           const SizedBox(width: kSpace2),
           Expanded(
-            child: Text(name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: kFontSm, fontWeight: FontWeight.w700, color: kText)),
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: kFontSm,
+                fontWeight: FontWeight.w700,
+                color: kText,
+              ),
+            ),
           ),
           const Icon(Icons.chevron_right, size: 16, color: kSub),
         ],
@@ -375,7 +619,12 @@ class ChannelFeed extends StatelessWidget {
     );
   }
 
-  void _openMedia(BuildContext context, Note note, List<CollageMedia> medias, int index) {
+  void _openMedia(
+    BuildContext context,
+    Note note,
+    List<CollageMedia> medias,
+    int index,
+  ) {
     final m = medias[index];
     if (m.isVideo) {
       appState.push('noteDetail', note.id);
@@ -386,8 +635,11 @@ class ChannelFeed extends StatelessWidget {
         .map((x) => x.url)
         .toList(growable: false);
     final imgIndex = gallery.indexOf(m.url);
-    openImageLightbox(context, gallery,
-        initialIndex: imgIndex < 0 ? 0 : imgIndex);
+    openImageLightbox(
+      context,
+      gallery,
+      initialIndex: imgIndex < 0 ? 0 : imgIndex,
+    );
   }
 
   List<CollageMedia> _mediasOf(Note n) {
@@ -396,11 +648,14 @@ class ChannelFeed extends StatelessWidget {
       ...n.mediaUrls,
     ];
     final seen = <String>{};
-    return urls.where((u) {
-      if (u.isEmpty || seen.contains(u)) return false;
-      seen.add(u);
-      return true;
-    }).map(CollageMedia.fromUrl).toList(growable: false);
+    return urls
+        .where((u) {
+          if (u.isEmpty || seen.contains(u)) return false;
+          seen.add(u);
+          return true;
+        })
+        .map(CollageMedia.fromUrl)
+        .toList(growable: false);
   }
 }
 
@@ -448,9 +703,11 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
     final out = <GridMedia>[];
     final seen = <String>{};
     final sorted = _c.notes.toList()
-      ..sort((a, b) =>
-          (b.createdAt?.millisecondsSinceEpoch ?? 0)
-              .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0));
+      ..sort(
+        (a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0).compareTo(
+          a.createdAt?.millisecondsSinceEpoch ?? 0,
+        ),
+      );
     for (final n in sorted) {
       final urls = <String>[
         if (n.coverUrl != null && n.coverUrl!.isNotEmpty) n.coverUrl!,
@@ -506,14 +763,20 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('名称：${_c.name}',
-              style: const TextStyle(fontSize: kFontSm, color: kText)),
+          Text(
+            '名称：${_c.name}',
+            style: const TextStyle(fontSize: kFontSm, color: kText),
+          ),
           const SizedBox(height: kSpace2),
-          Text('作品：${_c.notes.length} 个',
-              style: const TextStyle(fontSize: kFontSm, color: kText)),
+          Text(
+            '作品：${_c.notes.length} 个',
+            style: const TextStyle(fontSize: kFontSm, color: kText),
+          ),
           const SizedBox(height: kSpace2),
-          const Text('这是按真实作者聚合的公开频道，关注后 TA 的新作品会出现在首页「频道」。',
-              style: TextStyle(fontSize: kFontXs, color: kSub, height: 1.6)),
+          const Text(
+            '这里保存频道的历史消息、媒体和链接；首页「频道」只展示频道目录。',
+            style: TextStyle(fontSize: kFontXs, color: kSub, height: 1.6),
+          ),
         ],
       ),
     );
@@ -573,15 +836,20 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
         children: [
           Avatar(_c.avatar, _c.grad, size: 88),
           const SizedBox(height: kSpace3),
-          Text(_c.name,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  fontSize: kFontLg,
-                  fontWeight: FontWeight.w700,
-                  color: kText)),
+          Text(
+            _c.name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: kFontLg,
+              fontWeight: FontWeight.w700,
+              color: kText,
+            ),
+          ),
           const SizedBox(height: kSpace1),
-          Text('${_c.notes.length} 个作品 · 公开频道',
-              style: const TextStyle(fontSize: kFontSm, color: kSub)),
+          Text(
+            '${_c.notes.length} 个作品 · 公开频道',
+            style: const TextStyle(fontSize: kFontSm, color: kSub),
+          ),
         ],
       ),
     );
@@ -598,17 +866,24 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
           _action(Icons.search_rounded, '搜索', () {
             appState.showToast('在首页搜索可查找频道作品');
           }),
-          _action(Icons.person_add_alt_rounded, _c.following ? '已关注' : '关注',
-              _toggleFollow,
-              highlight: !_c.following),
+          _action(
+            Icons.person_add_alt_rounded,
+            _c.following ? '已关注' : '关注',
+            _toggleFollow,
+            highlight: !_c.following,
+          ),
           _action(Icons.more_horiz_rounded, '更多', _more),
         ],
       ),
     );
   }
 
-  Widget _action(IconData icon, String label, VoidCallback? onTap,
-      {bool highlight = false}) {
+  Widget _action(
+    IconData icon,
+    String label,
+    VoidCallback? onTap, {
+    bool highlight = false,
+  }) {
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -623,14 +898,16 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
-            child: Icon(icon,
-                size: 24, color: highlight ? kBrand : kText),
+            child: Icon(icon, size: 24, color: highlight ? kBrand : kText),
           ),
           const SizedBox(height: 6),
-          Text(label,
-              style: TextStyle(
-                  fontSize: kFontXs,
-                  color: highlight ? kBrand : kSub)),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: kFontXs,
+              color: highlight ? kBrand : kSub,
+            ),
+          ),
         ],
       ),
     );
@@ -680,19 +957,23 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(n.title.isEmpty ? '未命名链接' : n.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: kFontSm,
-                              fontWeight: FontWeight.w600,
-                              color: kText)),
+                      Text(
+                        n.title.isEmpty ? '未命名链接' : n.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: kFontSm,
+                          fontWeight: FontWeight.w600,
+                          color: kText,
+                        ),
+                      ),
                       const SizedBox(height: 2),
-                      Text(n.url!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              const TextStyle(fontSize: kFontXs, color: kSub)),
+                      Text(
+                        n.url!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: kFontXs, color: kSub),
+                      ),
                     ],
                   ),
                 ),
@@ -717,14 +998,19 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_c.name,
-                    style: const TextStyle(
-                        fontSize: kFontBody,
-                        fontWeight: FontWeight.w600,
-                        color: kText)),
+                Text(
+                  _c.name,
+                  style: const TextStyle(
+                    fontSize: kFontBody,
+                    fontWeight: FontWeight.w600,
+                    color: kText,
+                  ),
+                ),
                 const SizedBox(height: 2),
-                const Text('频道创建者',
-                    style: TextStyle(fontSize: kFontXs, color: kSub)),
+                const Text(
+                  '频道创建者',
+                  style: TextStyle(fontSize: kFontXs, color: kSub),
+                ),
               ],
             ),
           ),

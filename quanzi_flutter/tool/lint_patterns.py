@@ -326,8 +326,8 @@ def collect() -> list[dict]:
     # 小红书式分开入口：上传视频 / 上传图文不能合并回一个「生活」
     out.append(rule(
         "publish_entries_merged",
-        "_kindChip('上传视频'" not in publish_src or
-        "_kindChip('上传图文'" not in publish_src,
+        not re.search(r"_kindChip\(\s*'上传视频'", publish_src) or
+        not re.search(r"_kindChip\(\s*'上传图文'", publish_src),
         "上传视频与上传图文入口又合并了，应像小红书分开",
     ))
     # 视频发布必须有显式的「设置封面」卡片，不能只藏在缩略图角标里
@@ -407,12 +407,12 @@ def collect() -> list[dict]:
         "00:00" in channel_src or "'00:" in channel_src,
         "频道媒体库时长角标疑似写死假数据，应读真实时长",
     ))
-    # 首页频道 tab 必须是公开内容流，不得退回「一人一行」的作者列表。
+    # 首页频道 tab 只展示频道目录；频道内部才展开消息流。
     out.append(rule(
         "channel_feed_not_author_list",
-        "ChannelFeed(notes: _notes, showChannelIdentity: true)" not in channel_src or
-        "_channelTile(" in channel_src,
-        "首页频道 tab 退回作者列表，应直接铺公开内容流",
+        "ChannelDirectory(channels: channels)" not in channel_src or
+        "ChannelFeed(notes: c.notes, showChannelIdentity: false)" not in channel_src,
+        "首页频道 tab 应是频道目录，进入频道后才展开消息流",
     ))
 
     return out

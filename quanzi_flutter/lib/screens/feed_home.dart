@@ -5,6 +5,9 @@ import '../app_state.dart';
 import '../bridge/bridge.dart';
 import '../cloud_health.dart';
 import '../cloud_repo.dart';
+import '../config.dart';
+import '../local/local_note_store.dart';
+import '../local/outbox.dart' show localNoteStore;
 import '../models.dart';
 import '../theme.dart';
 import 'channel.dart';
@@ -20,10 +23,10 @@ class _FeedHomeState extends State<FeedHome> {
   int _tab = 1; // 0 频道（订阅源信息流）/ 1 推荐（小红书式瀑布流）
   List<Note> _notes = [];
   bool _loading = true;
+
   /// 关注/推荐可快速来回切；只有最后一次请求的结果允许写入。
   int _loadSeq = 0;
   double _scrollOffset = 0;
-
   bool get _useCloud => CloudRepo.readable;
 
   Future<void> _load() async {
@@ -35,7 +38,9 @@ class _FeedHomeState extends State<FeedHome> {
       final notes = _tab == 0 && !appState.authed
           ? <Note>[]
           : await CloudRepo.feed(
-              followingOnly: _tab == 0, recommended: _tab == 1);
+              followingOnly: _tab == 0,
+              recommended: _tab == 1,
+            );
       if (seq != _loadSeq || !mounted) return;
       // 云端不可达（Origin 未授权 / 网络故障）时读回来是空的 —— 此时继续走本地数据，
       // 别停在「还没有内容」的空状态
@@ -50,14 +55,12 @@ class _FeedHomeState extends State<FeedHome> {
       }
     }
     if (seq != _loadSeq || !mounted) return;
-    final key = _tab == 0 ? 'follow' : 'discover';
-    try {
-      _notes = (jsonDecode(bridge.feed(key)) as List)
-          .map((e) => Note.fromJson(e))
-          .toList();
-    } catch (_) {
-      _notes = [];
-    }
+    // 离线 / 未登录：只看本机空间里的真实内容，不再回退到演示种子数据。
+    _notes = localNoteStore.notes
+        .map((n) => LocalNoteStore.toNote(n, authorName: appState.displayName))
+        .toList()
+      ..sort((a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0)
+          .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0));
     // 云端不可达（Origin 未授权 / 网络故障）时已切到本地内容，明确告诉用户一次
     if (CloudHealth.unreachable && !appState.cloudFallbackNotified) {
       appState.cloudFallbackNotified = true;
@@ -153,8 +156,7 @@ class _FeedHomeState extends State<FeedHome> {
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                kSpace4, 0, kSpace4, kSpace3),
+            padding: const EdgeInsets.fromLTRB(kSpace4, 0, kSpace4, kSpace3),
             child: QPressable(
               onTap: () => appState.push('search'),
               child: Container(
@@ -184,17 +186,21 @@ class _FeedHomeState extends State<FeedHome> {
       body: AnimatedSwitcher(
         duration: kDurFast,
         switchInCurve: Curves.easeOut,
-        child: KeyedSubtree(
-          key: ValueKey(_tab),
-          child: _body(),
-        ),
+        child: KeyedSubtree(key: ValueKey(_tab), child: _body()),
       ),
     );
   }
 
   Widget _body() {
-    // 频道 tab：订阅源的信息流（按作者聚合，可关注，点进看完整帖子流）
-    if (_tab == 0) return const ChannelScreen();
+    // 频道 tab：先展示频道目录，点进后再看完整消息流。
+    if (_tab == 0 && cloudSocialEnabled) return const ChannelScreen();
+    if (_tab == 0 && !cloudSocialEnabled) {
+      return SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(kSpace3, kSpace2, kSpace3, kSpace6),
+        child: ChannelDirectory(channels: _localChannels()),
+      );
+    }
     if (_loading && _notes.isEmpty) return const QSkeletonFeed();
     if (_notes.isEmpty) return _emptyState();
     return NotificationListener<ScrollNotification>(
@@ -233,6 +239,41 @@ class _FeedHomeState extends State<FeedHome> {
     );
   }
 
+  /// 本机频道首页同样只显示目录；进入目录项后才进入 Telegram 式消息流。
+  List<Channel> _localChannels() {
+    final byId = <String, List<LocalNote>>{};
+    for (final note in localNoteStore.notes) {
+      byId.putIfAbsent(note.channelId ?? 'local-default', () => []).add(note);
+    }
+    final names = {
+      for (final channel in localNoteStore.channels) channel.id: channel.name,
+    };
+    final channels = byId.entries.map((entry) {
+      final localNotes = entry.value
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final notes = localNotes
+          .map(
+            (note) =>
+                LocalNoteStore.toNote(note, authorName: appState.displayName),
+          )
+          .toList();
+      final name = names[entry.key] ?? '本机内容';
+      return Channel(
+        authorId: entry.key,
+        name: name,
+        avatar: name.isEmpty ? '频' : name.substring(0, 1),
+        grad: '',
+        notes: notes,
+        subscribers: 0,
+      );
+    }).toList();
+    channels.sort(
+      (a, b) => (b.notes.first.createdAt?.millisecondsSinceEpoch ?? 0)
+          .compareTo(a.notes.first.createdAt?.millisecondsSinceEpoch ?? 0),
+    );
+    return channels;
+  }
+
   /// 瀑布流尾部收束：避免列表结束后一整片没有交代的空白。
   Widget _endHint() => const Padding(
     padding: EdgeInsets.only(top: kSpace5, bottom: kSpace1),
@@ -242,7 +283,10 @@ class _FeedHomeState extends State<FeedHome> {
         SizedBox(width: 22, height: 1, child: ColoredBox(color: kLine)),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: kSpace3),
-          child: Text('已经到底啦', style: TextStyle(fontSize: kFontXs, color: kSub)),
+          child: Text(
+            '已经到底啦',
+            style: TextStyle(fontSize: kFontXs, color: kSub),
+          ),
         ),
         SizedBox(width: 22, height: 1, child: ColoredBox(color: kLine)),
       ],

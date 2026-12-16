@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 flutter build web --release \
+  --dart-define=QZ_DEMO=0 \
   --dart-define=WB_ENDPOINT=https://quanzi-community.app.workbuddy.host \
   --dart-define=WB_PUBLISHABLE_KEY=wbpk_GwpOmmAmFBxUNFE6QRN5MI_AqsyndUR7tyE2cfljn82maP24kR7c5BE \
   --dart-define=WB_OAUTH_RELAY=https://www.workbuddy.cn/v2/as/genie-baas/oauth \

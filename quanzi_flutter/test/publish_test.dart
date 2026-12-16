@@ -100,4 +100,19 @@ void main() {
     expect(find.text('一键生成'), findsOneWidget);
     expect(find.textContaining('默认取第一帧'), findsOneWidget);
   });
+
+  testWidgets('只上传视频但不写标题时明确提示标题必填', (WidgetTester tester) async {
+    appState.init();
+    await tester.pumpWidget(const MaterialApp(home: Publish()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上传视频'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('写个标题吧（必填）'), findsOneWidget);
+    await tester.tap(find.text('发布').last); // 最后一个是右上角发布按钮
+    await tester.pumpAndSettle();
+
+    expect(find.text('请先填写标题（必填）'), findsWidgets);
+    await tester.pump(const Duration(seconds: 3)); // 等 toast 计时器结束
+  });
 }

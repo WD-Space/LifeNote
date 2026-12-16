@@ -10,6 +10,8 @@ import 'package:flutter/foundation.dart';
 import 'ai_client.dart';
 import 'ai_config.dart';
 
+export 'ai_client.dart' show AiCancelToken, AiCancelledException;
+
 class AiWritingService {
   AiWritingService._();
 
@@ -57,6 +59,7 @@ class AiWritingService {
     String? title,
     String? content,
     List<String> tags = const [],
+    AiCancelToken? cancelToken,
   }) async {
     final user = [
       if (title != null && title.isNotEmpty) '标题：$title',
@@ -68,16 +71,18 @@ class AiWritingService {
       '口语化、真诚、不夸张，每条 30~80 字，可以自然带 1 个话题标签。'
       '只输出 JSON 数组，格式：["文案1","文案2","文案3"]，不要任何解释。',
       user.isEmpty ? '帮我写一条日常分享的笔记正文，主题自拟' : user,
+      cancelToken: cancelToken,
     );
     return parseList(text);
   }
 
   /// AI 美化：润色已有正文，保持原意与第一人称口吻。
-  static Future<String> polish(String content) async {
+  static Future<String> polish(String content, {AiCancelToken? cancelToken}) async {
     return _chat(
       '你是中文编辑。把用户给出的笔记正文润色一遍：修正错别字、让语句更通顺生动，'
       '保持原意、长度相近与第一人称口吻，不要添加表情符号。只输出润色后的正文，不要解释。',
       content,
+      cancelToken: cancelToken,
     );
   }
 
@@ -85,6 +90,7 @@ class AiWritingService {
   static Future<String> suggestTitle({
     String? title,
     String? content,
+    AiCancelToken? cancelToken,
   }) async {
     final user = [
       if (title != null && title.isNotEmpty) '原标题：$title',
@@ -94,11 +100,15 @@ class AiWritingService {
       '你是生活社区「生活笔记」的起名助手。根据内容起 1 个笔记标题：'
       '15 字以内、有画面感、不标题党、不用感叹号堆叠。只输出标题本身。',
       user.isEmpty ? '帮我给一条日常分享笔记起个标题' : user,
+      cancelToken: cancelToken,
     );
   }
 
   /// 连通性测试：用当前配置发一条极短对话。
-  static Future<String> testConnection(AiConfig config) async {
+  static Future<String> testConnection(
+    AiConfig config, {
+    AiCancelToken? cancelToken,
+  }) async {
     final issue = config.validate();
     if (issue != null) throw StateError(issue);
     final res = await aiChat(
@@ -108,12 +118,17 @@ class AiWritingService {
         {'role': 'user', 'content': '测试连接'},
       ],
       temperature: 0,
+      cancelToken: cancelToken,
     );
     if (res.error != null) throw StateError(res.error!);
     return res.text!;
   }
 
-  static Future<String> _chat(String system, String user) async {
+  static Future<String> _chat(
+    String system,
+    String user, {
+    AiCancelToken? cancelToken,
+  }) async {
     final config = AiConfig.load();
     if (!config.configured) {
       throw StateError('尚未配置 AI 模型：请到 设置 → AI 能力 配置自己的模型');
@@ -124,6 +139,7 @@ class AiWritingService {
         {'role': 'system', 'content': system},
         {'role': 'user', 'content': user},
       ],
+      cancelToken: cancelToken,
     );
     if (res.error != null) throw StateError(res.error!);
     return res.text!;

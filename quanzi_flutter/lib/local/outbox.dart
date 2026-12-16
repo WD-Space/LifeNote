@@ -14,9 +14,11 @@ import 'dart:convert';
 
 import '../app_state.dart';
 import '../cloud_repo.dart';
+import '../domain/library_repository.dart';
 import '../models.dart';
 import 'local_bridge.dart';
 import 'local_note_store.dart';
+import '../space/json_library_repository.dart';
 
 /// 稳定哈希（跨进程一致，用于幂等键；String.hashCode 不保证跨运行一致）。
 /// 32 位 FNV-1a：Web 编译目标没有 64 位整数，必须落在 int32 安全范围。
@@ -48,8 +50,8 @@ class OutboxEntry {
     this.attempts = 0,
     DateTime? nextAttemptAt,
     this.lastError = '',
-  })  : uploadedMedia = uploadedMedia ?? {},
-        nextAttemptAt = nextAttemptAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+  }) : uploadedMedia = uploadedMedia ?? {},
+       nextAttemptAt = nextAttemptAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
   bool get isDue =>
       stage == 'pending' || (stage == 'failed' && attempts < maxAttempts);
@@ -57,35 +59,40 @@ class OutboxEntry {
   static const int maxAttempts = 10;
 
   Map<String, dynamic> toJson() => {
-        'noteId': noteId,
-        'stage': stage,
-        'idemKey': idemKey,
-        'uploadedMedia':
-            uploadedMedia.map((k, v) => MapEntry(k.toString(), v)),
-        'attempts': attempts,
-        'nextAttemptAt': nextAttemptAt.toIso8601String(),
-        'lastError': lastError,
-      };
+    'noteId': noteId,
+    'stage': stage,
+    'idemKey': idemKey,
+    'uploadedMedia': uploadedMedia.map((k, v) => MapEntry(k.toString(), v)),
+    'attempts': attempts,
+    'nextAttemptAt': nextAttemptAt.toIso8601String(),
+    'lastError': lastError,
+  };
 
   factory OutboxEntry.fromJson(Map<String, dynamic> j) => OutboxEntry(
-        noteId: (j['noteId'] ?? '').toString(),
-        stage: (j['stage'] ?? 'pending').toString(),
-        idemKey: (j['idemKey'] ?? '').toString(),
-        uploadedMedia: ((j['uploadedMedia'] as Map?) ?? const {}).map(
-            (k, v) => MapEntry(int.parse(k.toString()), v.toString())),
-        attempts: (j['attempts'] as num?)?.toInt() ?? 0,
-        nextAttemptAt:
-            DateTime.tryParse((j['nextAttemptAt'] ?? '').toString()) ??
-                DateTime.fromMillisecondsSinceEpoch(0),
-        lastError: (j['lastError'] ?? '').toString(),
-      );
+    noteId: (j['noteId'] ?? '').toString(),
+    stage: (j['stage'] ?? 'pending').toString(),
+    idemKey: (j['idemKey'] ?? '').toString(),
+    uploadedMedia: ((j['uploadedMedia'] as Map?) ?? const {}).map(
+      (k, v) => MapEntry(int.parse(k.toString()), v.toString()),
+    ),
+    attempts: (j['attempts'] as num?)?.toInt() ?? 0,
+    nextAttemptAt:
+        DateTime.tryParse((j['nextAttemptAt'] ?? '').toString()) ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+    lastError: (j['lastError'] ?? '').toString(),
+  );
 }
 
 /// 云操作抽象（可注入假实现做单测）。
 abstract class OutboxUploader {
   Future<List<int>?> readLocal(String ref);
-  Future<String?> uploadMedia(List<int> bytes, String name,
-      String contentType, String idemKey, int index);
+  Future<String?> uploadMedia(
+    List<int> bytes,
+    String name,
+    String contentType,
+    String idemKey,
+    int index,
+  );
   Future<int?> findPublished(String idemKey);
   Future<int?> publish({
     required String kind,
@@ -105,38 +112,50 @@ class CloudOutboxUploader implements OutboxUploader {
   Future<List<int>?> readLocal(String ref) => readLocalMedia(ref);
 
   @override
-  Future<String?> uploadMedia(List<int> bytes, String name, String contentType,
-          String idemKey, int index) =>
-      CloudRepo.uploadMedia(bytes, name, contentType,
-          idemKey: idemKey, index: index);
+  Future<String?> uploadMedia(
+    List<int> bytes,
+    String name,
+    String contentType,
+    String idemKey,
+    int index,
+  ) => CloudRepo.uploadMedia(
+    bytes,
+    name,
+    contentType,
+    idemKey: idemKey,
+    index: index,
+  );
 
   @override
   Future<int?> findPublished(String idemKey) =>
       CloudRepo.findPublishedByIdemKey(idemKey);
 
   @override
-  Future<int?> publish(
-          {required String kind,
-          required String title,
-          required String content,
-          String? url,
-          String? coverPath,
-          required List<String> mediaPaths}) =>
-      CloudRepo.publish(
-          kind: kind,
-          title: title,
-          content: content,
-          url: url,
-          coverPath: coverPath,
-          mediaPaths: mediaPaths);
+  Future<int?> publish({
+    required String kind,
+    required String title,
+    required String content,
+    String? url,
+    String? coverPath,
+    required List<String> mediaPaths,
+  }) => CloudRepo.publish(
+    kind: kind,
+    title: title,
+    content: content,
+    url: url,
+    coverPath: coverPath,
+    mediaPaths: mediaPaths,
+  );
 }
 
 /// 发件箱状态机。
 class Outbox {
   final LocalNoteStore store;
   final OutboxUploader uploader;
+
   /// 是否可上传（登录 + 云可达 + 联网），默认接 CloudRepo.available + 桥探测。
   final Future<bool> Function() cloudReady;
+
   /// 当前账号 uid（幂等键成分）。
   final String Function() uidProvider;
   final DateTime Function() now;
@@ -150,10 +169,10 @@ class Outbox {
     Future<bool> Function()? cloudReady,
     String Function()? uidProvider,
     DateTime Function()? now,
-  })  : cloudReady = cloudReady ??
-            (() async => CloudRepo.available && await netOnline()),
-        uidProvider = uidProvider ?? (() => appState.cloudUid ?? 'anon'),
-        now = now ?? (() => DateTime.now());
+  }) : cloudReady =
+           cloudReady ?? (() async => CloudRepo.available && await netOnline()),
+       uidProvider = uidProvider ?? (() => appState.cloudUid ?? 'anon'),
+       now = now ?? (() => DateTime.now());
 
   // —— 持久化 ——
 
@@ -172,10 +191,12 @@ class Outbox {
     } catch (_) {}
   }
 
-  Future<bool> save() => saveOutboxJson(jsonEncode({
-        'version': 1,
-        'entries': entries.map((e) => e.toJson()).toList(),
-      }));
+  Future<bool> save() => saveOutboxJson(
+    jsonEncode({
+      'version': 1,
+      'entries': entries.map((e) => e.toJson()).toList(),
+    }),
+  );
 
   // —— 队列操作 ——
 
@@ -239,7 +260,12 @@ class Outbox {
         }
         final ct = m.isVideo ? 'video/mp4' : 'image/jpeg';
         final path = await uploader.uploadMedia(
-            bytes, m.name, ct, e.idemKey, i);
+          bytes,
+          m.name,
+          ct,
+          e.idemKey,
+          i,
+        );
         if (path == null) {
           throw StateError('第 ${i + 1} 个文件上传失败');
         }
@@ -307,13 +333,15 @@ class Outbox {
   /// 待发数量（供 UI 横幅）。
   int get pendingCount =>
       entries.where((e) => e.stage != 'done' && e.stage != 'failed').length;
-  int get failedCount =>
-      entries.where((e) => e.stage == 'failed').length;
+  int get failedCount => entries.where((e) => e.stage == 'failed').length;
 }
 
 // —— 全局单例与初始化 ——
 
 final LocalNoteStore localNoteStore = LocalNoteStore();
+final LibraryRepository localLibraryRepository = JsonLibraryRepository(
+  localNoteStore,
+);
 final Outbox outbox = Outbox(store: localNoteStore);
 bool _inited = false;
 
@@ -322,6 +350,7 @@ Future<void> initLocalLibrary() async {
   if (_inited) return;
   _inited = true;
   await localNoteStore.load();
+  libraryRepository = localLibraryRepository;
   await outbox.load();
   unawaited(outbox.processDue());
   netChangeStream().listen((online) {

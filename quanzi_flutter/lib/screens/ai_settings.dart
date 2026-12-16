@@ -22,9 +22,20 @@ class _AiSettingsState extends State<AiSettings> {
   bool _enabled = true;
   bool _obscure = true;
   bool _testing = false;
+  AiCancelToken? _testToken;
   String? _testResult;
   bool _testOk = false;
   int? _presetIndex;
+
+  void _stopTest() {
+    _testToken?.cancel();
+    setState(() {
+      _testing = false;
+      _testToken = null;
+      _testResult = null;
+    });
+    appState.showToast('已停止测试');
+  }
 
   @override
   void initState() {
@@ -77,7 +88,7 @@ class _AiSettingsState extends State<AiSettings> {
     cfg.save();
     if (!mounted) return;
     appState.showToast('AI 配置已保存到本机');
-    Navigator.of(context).pop(true);
+    appState.pop();
   }
 
   Future<void> _test() async {
@@ -90,17 +101,21 @@ class _AiSettingsState extends State<AiSettings> {
       });
       return;
     }
+    final token = AiCancelToken();
     setState(() {
       _testing = true;
+      _testToken = token;
       _testResult = null;
     });
     try {
-      final reply = await AiWritingService.testConnection(cfg);
+      final reply = await AiWritingService.testConnection(cfg, cancelToken: token);
       if (!mounted) return;
       setState(() {
         _testOk = true;
         _testResult = '连接成功，模型回复：${reply.isEmpty ? '（空）' : reply}';
       });
+    } on AiCancelledException {
+      // 主动停止，不显示错误。
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -108,7 +123,12 @@ class _AiSettingsState extends State<AiSettings> {
         _testResult = AiWritingService.friendlyError(e);
       });
     } finally {
-      if (mounted) setState(() => _testing = false);
+      if (mounted && identical(_testToken, token)) {
+        setState(() {
+          _testing = false;
+          _testToken = null;
+        });
+      }
     }
   }
 
@@ -318,11 +338,11 @@ class _AiSettingsState extends State<AiSettings> {
                   hint: '例如 gpt-4o-mini / deepseek-chat / qwen-plus',
                 ),
                 const SizedBox(height: kSpace4),
-                QPrimaryButton(
-                  _testing ? '正在测试…' : '测试连接',
-                  onTap: _testing ? null : _test,
-                  expand: true,
-                ),
+          QPrimaryButton(
+            _testing ? '停止测试' : '测试连接',
+            onTap: _testing ? _stopTest : _test,
+            expand: true,
+          ),
                 if (_testResult != null)
                   Padding(
                     padding: const EdgeInsets.only(top: kSpace3),

@@ -8,22 +8,33 @@ import 'dart:convert';
 
 import 'bridge_base.dart';
 import 'seed_data.dart';
+import '../config.dart';
 
 class StubBridge implements Bridge {
   late final Map<String, dynamic> _seed =
       jsonDecode(kSeed) as Map<String, dynamic>;
 
-  List<dynamic> get _notes => _seed['notes'] as List<dynamic>;
-  List<dynamic> get _users => _seed['users'] as List<dynamic>;
-  List<dynamic> get _events => _seed['events'] as List<dynamic>;
-  List<dynamic> get _buddies => _seed['buddies'] as List<dynamic>;
-  List<dynamic> get _nearby => _seed['nearby'] as List<dynamic>;
-  List<dynamic> get _convs => _seed['conversations'] as List<dynamic>;
-  Map<String, dynamic> get _messages =>
-      (_seed['messages'] as Map).cast<String, dynamic>();
-  List<dynamic> get _topics => _seed['topics'] as List<dynamic>;
-  List<dynamic> get _hot => _seed['hotSearch'] as List<dynamic>;
-  List<dynamic> get _history => _seed['searchHistory'] as List<dynamic>;
+  /// 正式包关掉演示种子后，所有样例内容都读不到；本机内容由 localNoteStore 提供。
+  List<dynamic> _seedList(String key) => demoSeedEnabled
+      ? (_seed[key] as List<dynamic>? ?? const <dynamic>[])
+      : const <dynamic>[];
+  Map<String, dynamic> _seedMap(String key) => demoSeedEnabled
+      ? ((_seed[key] as Map?) ?? const <String, dynamic>{}).cast<String, dynamic>()
+      : const <String, dynamic>{};
+
+  /// 运行时可写入：浏览器演示发布会 insert，正式包从空列表开始。
+  late final List<dynamic> _notes = demoSeedEnabled
+      ? List<dynamic>.from(_seed['notes'] as List<dynamic>)
+      : <dynamic>[];
+  List<dynamic> get _users => _seedList('users');
+  List<dynamic> get _events => _seedList('events');
+  List<dynamic> get _buddies => _seedList('buddies');
+  List<dynamic> get _nearby => _seedList('nearby');
+  List<dynamic> get _convs => _seedList('conversations');
+  Map<String, dynamic> get _messages => _seedMap('messages');
+  List<dynamic> get _topics => _seedList('topics');
+  List<dynamic> get _hot => _seedList('hotSearch');
+  List<dynamic> get _history => _seedList('searchHistory');
 
   // —— 会话态（与 AppStore 字段一一对应）——
   bool _loggedIn = false;

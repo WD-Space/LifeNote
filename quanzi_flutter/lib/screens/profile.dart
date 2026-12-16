@@ -5,6 +5,8 @@ import '../app_state.dart';
 import '../bridge/bridge.dart';
 import '../cloud_data.dart';
 import '../cloud_repo.dart';
+import '../config.dart';
+import '../domain/entities.dart';
 import '../local/local_bridge.dart' as lb;
 import '../local/local_note_store.dart';
 import '../local/outbox.dart';
@@ -27,6 +29,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool get _hasLocal => lb.localBridgeAvailable;
 
   int _tab = 0;
+  String? _selectedLocalChannelId;
   List<List<Note>> _tabNotes = [[], [], []];
   String _desc = '一个热爱生活的人';
   bool _cloud = false;
@@ -46,6 +49,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   /// 本机笔记（映射成 Note 供瀑布流复用）。
   List<Note> get _localNotes => localNoteStore.notes
+      .where(
+        (n) =>
+            _selectedLocalChannelId == null ||
+            n.channelId == _selectedLocalChannelId,
+      )
       .map((n) => LocalNoteStore.toNote(n, authorName: appState.displayName))
       .toList();
 
@@ -204,7 +212,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         padding: EdgeInsets.zero,
         children: [
           _header(myChar, myGrad, myName, needLogin),
-          _statBar(p),
+          if (cloudSocialEnabled || !lb.localBridgeAvailable)
+            _statBar(p)
+          else
+            _localStatBar(),
           const SizedBox(height: kSpace3),
           _tabBar(),
           AnimatedSwitcher(
@@ -215,24 +226,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: isLocalTab
                   ? _localTabBody()
                   : needLogin
-                      ? QStateView(
-                          status: QViewStatus.noAuth,
-                          title: '登录后查看你的主页',
-                          desc: '发布内容、获赞与粉丝数据登录后才会显示',
-                          actionText: '去登录',
-                          onAction: () => appState.push('login'),
-                        )
-                      : notes.isEmpty
-                          ? _empty()
-                          : Padding(
-                              padding: const EdgeInsets.only(
-                                  top: kSpace2, bottom: kSpace3),
-                              child: Waterfall(
-                                notes: notes,
-                                onOpen: (n) => appState.push('noteDetail', n.id),
-                                onLike: _cloud ? _like : null,
-                              ),
-                            ),
+                  ? QStateView(
+                      status: QViewStatus.noAuth,
+                      title: '登录后查看你的主页',
+                      desc: '发布内容、获赞与粉丝数据登录后才会显示',
+                      actionText: '去登录',
+                      onAction: () => appState.push('login'),
+                    )
+                  : notes.isEmpty
+                  ? _empty()
+                  : Padding(
+                      padding: const EdgeInsets.only(
+                        top: kSpace2,
+                        bottom: kSpace3,
+                      ),
+                      child: Waterfall(
+                        notes: notes,
+                        onOpen: (n) => appState.push('noteDetail', n.id),
+                        onLike: _cloud ? _like : null,
+                      ),
+                    ),
             ),
           ),
           const SizedBox(height: kSpace8),
@@ -300,7 +313,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: kSpace1),
-          Text(label, style: const TextStyle(fontSize: kFontXs, color: kSub)),
+          Text(
+            label,
+            style: const TextStyle(fontSize: kFontXs, color: kSub),
+          ),
         ],
       ),
     );
@@ -321,13 +337,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _tabBar() {
-    final labels = [
-      '生活 ${_tabNotes.isNotEmpty ? _tabNotes[0].length : 0}',
-      '网站 ${_tabNotes.length > 1 ? _tabNotes[1].length : 0}',
-      '赞过 ${_tabNotes.length > 2 ? _tabNotes[2].length : 0}',
-      if (_hasLocal) '本机 ${_localNotes.length}',
+  Widget _localStatBar() {
+    final mediaCount = _localNotes.fold<int>(
+      0,
+      (sum, n) => sum + n.mediaPaths.length,
+    );
+    final labels = <(String, String)>[
+      ('${_localNotes.length}', '内容'),
+      (
+        '${localNoteStore.notes.map((n) => n.tags).expand((e) => e).toSet().length}',
+        '标签',
+      ),
+      ('$mediaCount', '媒体'),
     ];
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(vertical: kSpace4),
+      child: Row(
+        children: labels
+            .map(
+              (e) => Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      e.$1,
+                      style: const TextStyle(
+                        fontSize: kFontXl,
+                        fontWeight: FontWeight.bold,
+                        color: kText,
+                      ),
+                    ),
+                    const SizedBox(height: kSpace1),
+                    Text(
+                      e.$2,
+                      style: const TextStyle(fontSize: kFontXs, color: kSub),
+                    ),
+                  ],
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  Widget _tabBar() {
+    final labels = !cloudSocialEnabled && _hasLocal
+        ? ['本机空间 ${_localNotes.length}']
+        : [
+            '生活 ${_tabNotes.isNotEmpty ? _tabNotes[0].length : 0}',
+            '网站 ${_tabNotes.length > 1 ? _tabNotes[1].length : 0}',
+            '赞过 ${_tabNotes.length > 2 ? _tabNotes[2].length : 0}',
+            if (_hasLocal) '本机 ${_localNotes.length}',
+          ];
     return Container(
       color: Colors.white,
       child: Column(
@@ -356,8 +418,72 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final failed = outbox.failedCount;
     return Column(
       children: [
-        if (pending > 0 || failed > 0)
-          _outboxBanner(pending, failed),
+        if (pending > 0 || failed > 0) _outboxBanner(pending, failed),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            kSpace4,
+            kSpace3,
+            kSpace4,
+            kSpace2,
+          ),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '我的频道',
+                  style: TextStyle(
+                    fontSize: kFontMd,
+                    fontWeight: FontWeight.w700,
+                    color: kText,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _createLocalChannel,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('新建'),
+              ),
+            ],
+          ),
+        ),
+        if (localNoteStore.channels.isEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(kSpace4, 0, kSpace4, kSpace2),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '创建主题频道，把自己的内容按主题收好。',
+                style: TextStyle(fontSize: kFontXs, color: kSub),
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: kSpace4),
+              children: localNoteStore.channels.map((c) {
+                final count = localNoteStore.notes
+                    .where((n) => n.channelId == c.id)
+                    .length;
+                return Padding(
+                  padding: const EdgeInsets.only(right: kSpace2),
+                  child: GestureDetector(
+                    onLongPress: () => _editLocalChannel(c),
+                    child: ChoiceChip(
+                      selected: _selectedLocalChannelId == c.id,
+                      onSelected: (selected) => setState(
+                        () => _selectedLocalChannelId = selected ? c.id : null,
+                      ),
+                      avatar: const Icon(Icons.tag_rounded, size: 16),
+                      label: Text('${c.name} · $count'),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
         Expanded(
           child: notes.isEmpty
               ? QEmpty(
@@ -370,7 +496,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 )
               : SingleChildScrollView(
                   child: Padding(
-                    padding: const EdgeInsets.only(top: kSpace2, bottom: kSpace3),
+                    padding: const EdgeInsets.only(
+                      top: kSpace2,
+                      bottom: kSpace3,
+                    ),
                     child: Waterfall(
                       notes: notes,
                       onOpen: (n) => appState.push('noteDetail', n.id),
@@ -384,10 +513,72 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Future<void> _createLocalChannel() async {
+    await _editLocalChannel(null);
+  }
+
+  Future<void> _editLocalChannel(LibraryChannel? existing) async {
+    final nameController = TextEditingController();
+    final descriptionController = TextEditingController();
+    nameController.text = existing?.name ?? '';
+    descriptionController.text = existing?.description ?? '';
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(existing == null ? '新建私人频道' : '编辑私人频道'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: '频道名称'),
+            ),
+            TextField(
+              controller: descriptionController,
+              decoration: const InputDecoration(labelText: '简介（可选）'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(context, nameController.text.trim().isNotEmpty),
+            child: Text(existing == null ? '创建' : '保存'),
+          ),
+        ],
+      ),
+    );
+    if (created != true || nameController.text.trim().isEmpty) return;
+    final now = DateTime.now();
+    final channel = LibraryChannel(
+      id: existing?.id ?? 'ch_${now.microsecondsSinceEpoch}',
+      name: nameController.text.trim(),
+      description: descriptionController.text.trim(),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    );
+    final index = localNoteStore.channels.indexWhere((c) => c.id == channel.id);
+    if (index < 0) {
+      localNoteStore.channels.add(channel);
+    } else {
+      localNoteStore.channels[index] = channel;
+    }
+    await localNoteStore.flush();
+    if (mounted) setState(() {});
+  }
+
   Widget _outboxBanner(int pending, int failed) {
     return Container(
       margin: const EdgeInsets.fromLTRB(kSpace3, kSpace3, kSpace3, 0),
-      padding: const EdgeInsets.symmetric(horizontal: kSpace3, vertical: kSpace2),
+      padding: const EdgeInsets.symmetric(
+        horizontal: kSpace3,
+        vertical: kSpace2,
+      ),
       decoration: BoxDecoration(
         color: const Color(0xFFFFF6EC),
         borderRadius: BorderRadius.circular(kRadiusMd),
@@ -415,11 +606,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (mounted) setState(() {});
               appState.showToast('已尝试同步');
             },
-            child: const Text('立即同步',
-                style: TextStyle(
-                    fontSize: kFontXs,
-                    color: kBrand,
-                    fontWeight: FontWeight.w600)),
+            child: const Text(
+              '立即同步',
+              style: TextStyle(
+                fontSize: kFontXs,
+                color: kBrand,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),
@@ -461,7 +655,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ListTile(
               leading: const Icon(Icons.delete_outline_rounded, color: kText),
-              title: const Text('删除（连同本机媒体）'),
+              title: const Text('删除内容记录（保留本机媒体）'),
               onTap: () {
                 Navigator.of(ctx).pop();
                 _deleteLocal(raw);
@@ -481,9 +675,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await outbox.processDue();
     if (!mounted) return;
     setState(() {});
-    appState.showToast(raw.cloudNoteId != null
-        ? '已发布到广场'
-        : '已加入发件箱，联网后自动发布');
+    appState.showToast(raw.cloudNoteId != null ? '已发布到广场' : '已加入发件箱，联网后自动发布');
   }
 
   Future<void> _deleteLocal(LocalNote raw) async {
@@ -491,7 +683,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await localNoteStore.flush();
     if (!mounted) return;
     setState(() {});
-    appState.showToast('已删除');
+    appState.showToast('内容记录已删除，媒体原件已保留');
   }
 
   Future<void> _like(Note n) async {

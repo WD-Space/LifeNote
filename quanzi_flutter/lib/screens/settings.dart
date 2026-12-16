@@ -3,6 +3,7 @@ import '../app_state.dart';
 import '../review_service.dart';
 import '../services/ai_config.dart';
 import '../theme.dart';
+import '../local/local_bridge.dart' as lb;
 import '../widgets/q_dialog.dart';
 
 class Settings extends StatefulWidget {
@@ -13,6 +14,7 @@ class Settings extends StatefulWidget {
 
 class _SettingsState extends State<Settings> {
   bool _notify = true;
+
   /// 管理后台是管理员专属入口：仅当前账号在 admin_uids 时显示（个性化）。
   bool _isAdmin = false;
 
@@ -45,7 +47,10 @@ class _SettingsState extends State<Settings> {
             style: TextStyle(fontSize: kFontBody, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: kSpace2),
-          const Text('版本 1.0.0', style: TextStyle(fontSize: kFontXs, color: kSub)),
+          const Text(
+            '版本 1.0.0',
+            style: TextStyle(fontSize: kFontXs, color: kSub),
+          ),
           const SizedBox(height: kSpace3),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -91,6 +96,26 @@ class _SettingsState extends State<Settings> {
             padding: EdgeInsets.zero,
             child: Column(
               children: [
+                if (lb.localBridgeAvailable)
+                  QListTile(
+                    icon: Icons.storage_outlined,
+                    title: '存储与清理',
+                    value: '管理本机媒体文件',
+                    onTap: () => appState.push('storageCleanup'),
+                  ),
+                if (lb.localBridgeAvailable)
+                  QListTile(
+                    icon: Icons.wifi_tethering_outlined,
+                    title: '家庭 Wi-Fi 共享',
+                    value: '让同一网络的手机只读浏览',
+                    onTap: () => appState.push('lanShare'),
+                  ),
+                QListTile(
+                  icon: Icons.link_rounded,
+                  title: '连接家庭空间',
+                  value: '从手机或另一台电脑浏览',
+                  onTap: () => appState.push('lanConnect'),
+                ),
                 QListTile(
                   icon: Icons.shield_outlined,
                   title: '账号与安全',
@@ -101,7 +126,12 @@ class _SettingsState extends State<Settings> {
                 ),
                 // 与上下行图标对齐的通知开关行
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(kSpace4, kSpace2, kSpace3, kSpace2),
+                  padding: const EdgeInsets.fromLTRB(
+                    kSpace4,
+                    kSpace2,
+                    kSpace3,
+                    kSpace2,
+                  ),
                   child: Row(
                     children: [
                       Container(
@@ -124,7 +154,10 @@ class _SettingsState extends State<Settings> {
                           children: [
                             Text(
                               '消息通知',
-                              style: TextStyle(fontSize: kFontBody, color: kText),
+                              style: TextStyle(
+                                fontSize: kFontBody,
+                                color: kText,
+                              ),
                             ),
                             SizedBox(height: 2),
                             Text(
@@ -160,7 +193,11 @@ class _SettingsState extends State<Settings> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                      kSpace8, 0, kSpace4, kSpace3),
+                    kSpace8,
+                    0,
+                    kSpace4,
+                    kSpace3,
+                  ),
                   child: Text(
                     '用自己的模型，密钥只存本机；平台不提供也不代管 AI。',
                     style: const TextStyle(fontSize: kFontXs, color: kSub),

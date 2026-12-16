@@ -7,6 +7,47 @@ import 'dart:convert';
 import 'ai_client_stub.dart' if (dart.library.js_interop) 'ai_client_web.dart' as impl;
 import 'ai_config.dart';
 
+/// 取消后的统一文案：桥层和 UI 都据此识别「主动停止」，不按错误处理。
+const String aiCancelledMessage = '已停止生成';
+
+/// 一次 AI 请求的取消令牌。
+/// 页面点「停止生成」时取消底层 HTTP 请求；已完成的请求取消无效。
+class AiCancelToken {
+  void Function()? _onCancel;
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final action = _onCancel;
+    _onCancel = null;
+    action?.call();
+  }
+
+  /// 同一令牌用于「重试」时复位，重新注册新的取消动作。
+  void reset() => _cancelled = false;
+
+  /// 由 HTTP 实现注册真正的中断动作（原生桥取消 URLSession / 浏览器 abort）。
+  /// 令牌已取消时立即执行，避免「先点停止、请求才发出」的竞态。
+  void registerCancel(void Function() action) {
+    if (_cancelled) {
+      action();
+      return;
+    }
+    _onCancel = action;
+  }
+}
+
+/// 主动取消产生的异常：调用方不应把它当成失败提示给用户。
+class AiCancelledException implements Exception {
+  const AiCancelledException();
+
+  @override
+  String toString() => aiCancelledMessage;
+}
+
 /// 一次 HTTP 结果；error 非空表示传输层失败。
 class AiHttpResult {
   final int status;
@@ -30,7 +71,9 @@ Future<AiChatResult> aiChat({
   required AiConfig config,
   required List<Map<String, String>> messages,
   double temperature = 0.7,
+  AiCancelToken? cancelToken,
 }) async {
+  if (cancelToken?.isCancelled ?? false) throw const AiCancelledException();
   final issue = config.validate();
   if (issue != null) return AiChatResult(error: issue);
 
@@ -49,7 +92,14 @@ Future<AiChatResult> aiChat({
     'stream': false,
   });
 
-  final res = await impl.post(url: uri.toString(), headers: headers, body: body);
+  final res = await impl.post(
+    url: uri.toString(),
+    headers: headers,
+    body: body,
+    cancelToken: cancelToken,
+  );
+  if (cancelToken?.isCancelled ?? false) throw const AiCancelledException();
+  if (res.error == aiCancelledMessage) throw const AiCancelledException();
   if (res.error != null) return AiChatResult(error: res.error);
   if (res.status < 200 || res.status >= 300) {
     return AiChatResult(error: _errorFromBody(res.body, res.status));

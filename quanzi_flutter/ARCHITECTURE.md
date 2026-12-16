@@ -1,6 +1,6 @@
 # 私人内容空间：数据格式与技术架构
 
-状态：基线方案 v1（2026-12-10）
+状态：基线方案 v1（2026-12-10，已落地部分持续标注）
 
 ## 产品与数据原则
 
@@ -69,6 +69,9 @@ media(id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, relative_path TEXT,
 post_media(post_id TEXT NOT NULL REFERENCES posts(id), media_id TEXT NOT NULL REFERENCES media(id),
            position INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'attachment',
            PRIMARY KEY(post_id, position));
+post_attachments(id TEXT PRIMARY KEY, post_id TEXT NOT NULL REFERENCES posts(id),
+                 name TEXT NOT NULL, mime_type TEXT NOT NULL, byte_size INTEGER NOT NULL DEFAULT 0,
+                 media_id TEXT, external_url TEXT, position INTEGER NOT NULL);
 tags(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);
 post_tags(post_id TEXT NOT NULL REFERENCES posts(id), tag_id TEXT NOT NULL REFERENCES tags(id),
           PRIMARY KEY(post_id, tag_id));
@@ -85,6 +88,18 @@ reading_history(post_id TEXT PRIMARY KEY REFERENCES posts(id), last_opened_at TE
 ### 后续同步字段
 
 局域网首版由主机持有单一 SQLite 真源，手机客户端访问 API，不在多客户端并发写同一 SQLite 文件。等需要离线多设备编辑，再增加独立 `sync_id`、`revision`、`device_id`、`origin_space_id` 和 `conflict_of`，采用显式变更日志及冲突副本。v1 不承诺双向自动同步。
+
+### 当前 macOS 迁移投影
+
+当前版本为了兼容已经发布的壳和 `notes.json`，采用“JSON 兼容层 + SQLite 投影”的渐进迁移：
+
+- `Application Support/Quanzi/library.sqlite` 的 `library_state` 保存一份经过校验的 JSON 快照；Flutter 读写接口暂时保持不变。
+- 每次保存快照时，同一事务会重建 `channels`、`posts`、`media`、`post_media`、`tags`、`post_tags` 及索引，供后续查询和局域网 API 使用。
+- 首次读取时若 SQLite 没有快照，会导入旧 `notes.json`；旧文件保留作为回滚副本。当前不会自动删除旧文件。
+- 这组投影表的 `media.ref` 对应现有媒体目录文件名；正式空间迁移时再升级为 `media.id + sha256 + relative_path` 的完整模型，届时通过 migration 一次性转换。
+- 规范化表与 JSON 快照必须在同一事务中成功；任一投影失败都会回滚快照写入，避免两套数据出现半更新。
+- 链接和文件附件使用独立的 `post_attachments` 关系，不再把网页地址和本机文件混在 `posts.url`；`media_id` 表示空间内文件，`external_url` 表示外部链接。
+- 当前迁移标记为 v2；v1 是 JSON 快照表，v2 是规范化投影表和索引。后续迁移必须继续只增不删，避免旧壳无法读取空间。
 
 ## 文件格式与兼容策略
 
@@ -112,6 +127,12 @@ Flutter UI
 ```
 
 API v1 建议：`GET /api/v1/health`、`GET /api/v1/space`、`GET /api/v1/posts`、`GET /api/v1/posts/{id}`、`GET /api/v1/media/{id}`、`POST/PUT/DELETE /api/v1/posts`、频道和标签对应 CRUD。分页用游标；媒体响应支持 Range/ETag。局域网传输不经过互联网；配对码短时有效，设备拿到随机 token，主机提供撤销设备能力。初版只在用户主动打开“共享给家庭 Wi-Fi”后监听局域网端口，显示主机 IP/二维码和连接设备；不默认开放访客写权限。敏感内容访问需配对认证。公网监听必须关闭，云端必须使用 TLS 和独立鉴权。
+
+当前 macOS 壳已实现第一版局域网闭环：设置页显式开启后，随机端口监听局域网并发布 `_quanzi._tcp` Bonjour 服务，提供 `/api/v1/health`、`/api/v1/space`、`/api/v1/posts` 和带 Bearer 令牌的 `/api/v1/media/{ref}`；媒体支持 HTTP Range。`POST /api/v1/media` 接收最多 16 MB 的单文件原始字节，主机分块写临时文件，检查扩展名和文件头签名，并分块计算 SHA-256，校验后去重移动到媒体目录；`POST /api/v1/posts` 发布文字、链接或带已上传媒体引用的内容，服务端会检查引用文件存在，并只接受 HTTP/HTTPS 链接。Flutter 手机端可选择最多 9 个图片/视频，逐个以文件流上传，可查看进度、取消并调整顺序；第一项作为封面。链接卡片可用系统浏览器打开，也可复制链接。客户端可手动输入主机地址，也可搜索 Bonjour 主机；共享页提供连接二维码。图片和视频可主动下载到客户端缓存，视频支持从缓存文件播放。令牌仅保存在当前页面内存，停止共享即失效；设备持久化和冲突同步尚未加入。
+
+客户端的离线媒体缓存位于系统 Application Support 下的独立目录，与主机空间和本机原始媒体分离；“存储与清理”页会分别统计本机媒体与下载缓存。清理缓存只删除客户端副本，不影响主机原件；本机未引用媒体仍需经过单独确认才会删除。
+
+macOS 本机的“存储与清理”页可导出并恢复 `.qzspace` 离线备份包，包含 `manifest.json`、`notes.json` 和可读取的 `media/` 文件；恢复前需要确认，会先校验包结构、导入媒体并重映射内容引用，最后才替换笔记 JSON。缺失媒体会写入清单并在导出后提示；当前恢复入口运行在 Mac 壳的 Web/JS Bridge 版本，原生移动端恢复文件选择器尚未接入。
 
 ## 技术选型与实施边界
 

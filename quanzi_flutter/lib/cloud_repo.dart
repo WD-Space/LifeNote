@@ -21,7 +21,7 @@ class CloudRepo {
   /// 只读场景（首页/发现/详情）在游客态下同样走云端公开数据。
   ///
   /// 云端不可达时（Origin 未被授权 / 网络故障）返回 false，页面自动降级到
-  /// 本地种子数据：局域网 IP、自有域名等未授权入口也能完整浏览。
+  /// 本机空间数据：离线时也能浏览已保存在本机的真实内容。
   static bool get readable =>
       !appState.demoMode &&
       appState.cloudReady &&

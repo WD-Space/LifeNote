@@ -10,11 +10,14 @@ class AiWritePanel extends StatefulWidget {
   final String title;
   final String content;
   final List<String> tags;
+  /// 与发布页共用同一个令牌：面板内和标题行的「停止生成」都能中断请求。
+  final AiCancelToken cancelToken;
   /// 选中候选后的回调：[use] 替换 or 追加由面板内按钮决定。
   const AiWritePanel({
     super.key,
     required this.title,
     required this.content,
+    required this.cancelToken,
     this.tags = const [],
   });
 
@@ -33,7 +36,15 @@ class _AiWritePanelState extends State<AiWritePanel> {
     _load();
   }
 
+  @override
+  void dispose() {
+    // 面板关闭时不再等待模型：直接中断请求。
+    widget.cancelToken.cancel();
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    widget.cancelToken.reset(); // 停止后重试：复用同一令牌发起新请求
     setState(() {
       _loading = true;
       _error = null;
@@ -43,6 +54,7 @@ class _AiWritePanelState extends State<AiWritePanel> {
         title: widget.title,
         content: widget.content,
         tags: widget.tags,
+        cancelToken: widget.cancelToken,
       );
       if (!mounted) return;
       if (drafts.isEmpty) {
@@ -56,6 +68,9 @@ class _AiWritePanelState extends State<AiWritePanel> {
         _loading = false;
         _drafts = drafts;
       });
+    } on AiCancelledException {
+      if (!mounted) return;
+      setState(() => _loading = false); // 主动停止，不显示错误
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -88,6 +103,15 @@ class _AiWritePanelState extends State<AiWritePanel> {
                         fontWeight: FontWeight.bold,
                         color: kText)),
                 const Spacer(),
+                if (_loading)
+                  QPressable(
+                    onTap: () => widget.cancelToken.cancel(),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: kSpace2),
+                      child: Text('停止生成',
+                          style: TextStyle(fontSize: kFontXs, color: kBrand2)),
+                    ),
+                  ),
                 QPressable(
                   onTap: _loading ? null : _load,
                   child: const Padding(

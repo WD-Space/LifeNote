@@ -6,7 +6,8 @@
 library;
 
 import 'local_bridge_stub.dart'
-    if (dart.library.js_interop) 'local_bridge_web.dart' as impl;
+    if (dart.library.js_interop) 'local_bridge_web.dart'
+    as impl;
 
 /// 一次本地导入的媒体引用（文件已拷贝进壳的媒体目录）。
 class LocalMediaRef {
@@ -18,6 +19,9 @@ class LocalMediaRef {
   final bool isVideo;
   final int width;
   final int height;
+  final DateTime? capturedAt;
+  final double? latitude;
+  final double? longitude;
 
   const LocalMediaRef({
     required this.ref,
@@ -27,17 +31,23 @@ class LocalMediaRef {
     required this.isVideo,
     required this.width,
     required this.height,
+    this.capturedAt,
+    this.latitude,
+    this.longitude,
   });
 
   factory LocalMediaRef.fromJson(Map<String, dynamic> j) => LocalMediaRef(
-        ref: (j['ref'] ?? '').toString(),
-        name: (j['name'] ?? '').toString(),
-        contentType: (j['contentType'] ?? '').toString(),
-        sizeBytes: (j['sizeBytes'] as num?)?.toInt() ?? 0,
-        isVideo: (j['isVideo'] as bool?) ?? false,
-        width: (j['w'] as num?)?.toInt() ?? 0,
-        height: (j['h'] as num?)?.toInt() ?? 0,
-      );
+    ref: (j['ref'] ?? '').toString(),
+    name: (j['name'] ?? '').toString(),
+    contentType: (j['contentType'] ?? '').toString(),
+    sizeBytes: (j['sizeBytes'] as num?)?.toInt() ?? 0,
+    isVideo: (j['isVideo'] as bool?) ?? false,
+    width: (j['w'] as num?)?.toInt() ?? 0,
+    height: (j['h'] as num?)?.toInt() ?? 0,
+    capturedAt: DateTime.tryParse((j['capturedAt'] ?? '').toString()),
+    latitude: (j['latitude'] as num?)?.toDouble(),
+    longitude: (j['longitude'] as num?)?.toDouble(),
+  );
 
   /// 本地访问地址（LocalSchemeHandler 服务，图片组件零改动）。
   String get url => 'quanzi://media/$ref';
@@ -54,10 +64,15 @@ bool get localBridgeAvailable => impl.available;
 
 /// 原生文件面板多选图片/视频，拷贝进本地媒体目录后返回引用。
 /// 用户取消返回空列表。
-Future<List<LocalMediaRef>> pickMediaLocal(
-        {bool allowVideo = true, bool videoOnly = false, int maxCount = 9}) =>
-    impl.pickMediaLocal(
-        allowVideo: allowVideo, videoOnly: videoOnly, maxCount: maxCount);
+Future<List<LocalMediaRef>> pickMediaLocal({
+  bool allowVideo = true,
+  bool videoOnly = false,
+  int maxCount = 9,
+}) => impl.pickMediaLocal(
+  allowVideo: allowVideo,
+  videoOnly: videoOnly,
+  maxCount: maxCount,
+);
 
 /// 读取本地媒体字节（发件箱补传云端用）。失败返回 null。
 Future<List<int>?> readLocalMedia(String ref) => impl.readLocalMedia(ref);
@@ -81,6 +96,18 @@ Future<String> readOutboxJson() => impl.readOutboxJson();
 /// 删除本地媒体文件。
 Future<void> deleteLocalMedia(String ref) => impl.deleteLocalMedia(ref);
 
+/// 列出媒体目录中的文件和大小，供清理页与空间统计使用。
+Future<List<Map<String, dynamic>>> listLocalMediaFiles() =>
+    impl.listLocalMediaFiles();
+
+/// 启动/停止 macOS 主机的家庭 Wi-Fi 只读服务。
+/// 返回 running、port、token、addresses；浏览器和非 macOS 环境安全降级。
+Future<Map<String, dynamic>> startLanHost() => impl.startLanHost();
+
+Future<Map<String, dynamic>> stopLanHost() => impl.stopLanHost();
+
+Future<Map<String, dynamic>> lanHostStatus() => impl.lanHostStatus();
+
 /// 字节直接落盘进本机媒体目录（如文字成图生成的 PNG）。
 /// 返回引用；失败 null。
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) =>
@@ -94,13 +121,19 @@ Future<Map<String, dynamic>> httpRequest({
   required Map<String, String> headers,
   required String body,
   int timeoutMs = 60000,
+  String? requestId,
 }) => impl.httpRequest(
-      method: method,
-      url: url,
-      headers: headers,
-      body: body,
-      timeoutMs: timeoutMs,
-    );
+  method: method,
+  url: url,
+  headers: headers,
+  body: body,
+  timeoutMs: timeoutMs,
+  requestId: requestId,
+);
+
+/// 停止指定请求：壳内取消 URLSession，浏览器端无此桥方法。
+Future<void> cancelHttpRequest(String requestId) =>
+    impl.cancelHttpRequest(requestId);
 
 /// 当前网络是否可用（桥探测）。
 Future<bool> netOnline() => impl.netOnline();

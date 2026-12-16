@@ -35,19 +35,50 @@ void main() {
     expect(find.text('登录后查看消息'), findsNothing);
   });
 
+  testWidgets('首页频道只显示频道目录，不直接展开历史消息流', (tester) async {
+    final note = Note.fromJson({
+      'id': 'directory-note',
+      'author_id': 'directory-author',
+      'title': '最近一条消息',
+      'content': '频道摘要',
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    final channel = Channel(
+      authorId: 'directory-author',
+      name: '旅行记录',
+      avatar: '旅',
+      grad: '',
+      notes: [note],
+      subscribers: 0,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChannelDirectory(channels: [channel])),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('旅行记录'), findsOneWidget);
+    expect(find.text('1 条消息'), findsOneWidget);
+    expect(find.text('最近一条消息'), findsOneWidget);
+    expect(find.text('今天'), findsNothing);
+  });
+
   testWidgets('拼贴网格按媒体数量布局，视频叠时长角标', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: MediaCollage(
-          medias: const [
-            CollageMedia(url: 'a.jpg'),
-            CollageMedia(url: 'b.jpg'),
-            CollageMedia(url: 'c.mp4', isVideo: true, duration: '00:12'),
-          ],
-          height: 240,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MediaCollage(
+            medias: const [
+              CollageMedia(url: 'a.jpg'),
+              CollageMedia(url: 'b.jpg'),
+              CollageMedia(url: 'c.mp4', isVideo: true, duration: '00:12'),
+            ],
+            height: 240,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
 
     // 三张：左大右两小 + 视频时长角标
@@ -163,11 +194,11 @@ void main() {
       (i) => CollageMedia(url: 'img_$i.jpg'),
       growable: false,
     );
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: MediaCollage(medias: medias, height: 240),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: MediaCollage(medias: medias, height: 240)),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('+3'), findsOneWidget);

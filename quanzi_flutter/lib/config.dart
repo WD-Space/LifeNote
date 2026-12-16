@@ -5,7 +5,9 @@
 library;
 
 const String kCloudEndpoint = String.fromEnvironment('WB_ENDPOINT');
-const String kCloudPublishableKey = String.fromEnvironment('WB_PUBLISHABLE_KEY');
+const String kCloudPublishableKey = String.fromEnvironment(
+  'WB_PUBLISHABLE_KEY',
+);
 const String kOauthRelayBaseUrl = String.fromEnvironment('WB_OAUTH_RELAY');
 
 /// 站点域名「基础放行名单」（逗号分隔，构建时注入）。
@@ -15,6 +17,14 @@ const String kOauthRelayBaseUrl = String.fromEnvironment('WB_OAUTH_RELAY');
 /// 所以把自有域名在构建期固化，自有域名不依赖任何网络请求即可访问；
 /// 其余域名仍以云端白名单（管理端可动态增删）为准。
 const String kSiteBaseAllowlist = String.fromEnvironment('WB_SITE_ALLOWLIST');
+
+/// 云社交入口默认关闭；需要云端社区版本时显式设置 QZ_CLOUD_SOCIAL=1。
+const bool cloudSocialEnabled = bool.fromEnvironment('QZ_CLOUD_SOCIAL');
+
+/// 演示种子数据：测试默认保留；正式打包显式 QZ_DEMO=0 关掉，
+/// 未登录时不再看到样例笔记，离线只读本机空间的真实内容。
+const bool demoSeedEnabled =
+    bool.fromEnvironment('QZ_DEMO', defaultValue: true);
 
 bool get cloudConfigured =>
     kCloudEndpoint.isNotEmpty && kCloudPublishableKey.isNotEmpty;

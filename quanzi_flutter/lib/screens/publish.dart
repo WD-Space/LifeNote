@@ -51,12 +51,7 @@ class _MediaItem {
   /// 视频封面（抽帧 / 从图片选定），发布时上传或落盘后写 coverPath / coverRef。
   List<int>? coverBytes;
 
-  _MediaItem._({
-    required this.origin,
-    this.remote,
-    this.local,
-    this.bytes,
-  });
+  _MediaItem._({required this.origin, this.remote, this.local, this.bytes});
 
   factory _MediaItem.fromRemote(_RemoteMedia m) =>
       _MediaItem._(origin: _MediaOrigin.remote, remote: m);
@@ -66,26 +61,27 @@ class _MediaItem {
       _MediaItem._(origin: _MediaOrigin.bytes, bytes: m);
 
   bool get isVideo => switch (origin) {
-        _MediaOrigin.remote => remote!.isVideo,
-        _MediaOrigin.local => local!.isVideo,
-        _MediaOrigin.bytes => bytes!.isVideo,
-      };
+    _MediaOrigin.remote => remote!.isVideo,
+    _MediaOrigin.local => local!.isVideo,
+    _MediaOrigin.bytes => bytes!.isVideo,
+  };
 
   String get sizeText => switch (origin) {
-        _MediaOrigin.local => local!.sizeText,
-        _MediaOrigin.bytes => bytes!.sizeText,
-        _MediaOrigin.remote => '',
-      };
+    _MediaOrigin.local => local!.sizeText,
+    _MediaOrigin.bytes => bytes!.sizeText,
+    _MediaOrigin.remote => '',
+  };
 
   /// 统一预览：字节走 Image.memory，本机/云端走 QAsyncImage（含本地图字节兜底）。
   Widget preview({required BoxFit fit, Widget? fallback}) {
     final fb = fallback ?? const SizedBox.expand();
     return switch (origin) {
       _MediaOrigin.bytes => Image.memory(
-          Uint8List.fromList(bytes!.bytes),
-          fit: fit,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => fb),
+        Uint8List.fromList(bytes!.bytes),
+        fit: fit,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => fb,
+      ),
       _MediaOrigin.local => QAsyncImage(local!.url, fit: fit, fallback: fb),
       _MediaOrigin.remote => QAsyncImage(remote!.url, fit: fit, fallback: fb),
     };
@@ -120,7 +116,8 @@ class _PublishState extends State<Publish> {
   final Map<_MediaItem, List<List<int>>> _frameCache = {};
 
   /// 可见范围：discover 发布到广场 / local 仅本机（仅壳内可选）
-  String _scope = 'discover';
+  String _scope = 'local';
+  String? _channelId;
 
   static const int _imgMaxBytes = 10 * 1024 * 1024;
   static const int _videoMaxBytes = 30 * 1024 * 1024;
@@ -135,14 +132,21 @@ class _PublishState extends State<Publish> {
       _titleCtl.text.trim().isNotEmpty &&
       (_kind != 'app' || _urlCtl.text.trim().isNotEmpty);
 
+  /// 点了发布但标题为空：在输入框下方常驻提示，直到用户填上标题。
+  bool _titleMissing = false;
+
+  String get _titleRequiredText =>
+      _kind == 'app' ? '请先填写应用名称（必填）' : '请先填写标题（必填）';
+
   /// 禁用态按钮仍可点，但只解释「为什么还不能发」，避免静默无反馈。
   void _onSubmitTap() {
     if (_canSubmit) {
       _submit();
     } else if (_titleCtl.text.trim().isEmpty) {
-      appState.showToast(_kind == 'app' ? '给你的应用起个名字吧' : '先起个标题吧');
+      setState(() => _titleMissing = true);
+      appState.showToast(_titleRequiredText);
     } else {
-      appState.showToast('请填写网站地址');
+      appState.showToast('请填写网站地址（必填）');
     }
   }
 
@@ -179,13 +183,18 @@ class _PublishState extends State<Publish> {
       } else if (last == 'discover') {
         _scope = 'discover';
       }
+      final channels = localNoteStore.channels;
+      if (channels.isNotEmpty) _channelId = channels.first.id;
     }
     // 编辑已有视频时预抽帧，封面卡片打开即有候选。
     _ensureFrames();
   }
 
   void _onDraftChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (_titleCtl.text.trim().isNotEmpty) _titleMissing = false;
+    });
   }
 
   @override
@@ -203,6 +212,18 @@ class _PublishState extends State<Publish> {
   /// AI 请求进行中（标题/帮写/美化共用一个忙态）。
   bool _aiBusy = false;
 
+  /// 当前 AI 请求令牌；点「停止生成」时取消底层 HTTP 请求。
+  AiCancelToken? _aiToken;
+
+  void _stopAi() {
+    _aiToken?.cancel();
+    setState(() {
+      _aiBusy = false;
+      _aiToken = null;
+    });
+    appState.showToast('已停止生成');
+  }
+
   /// AI 覆盖正文前的原文（撤销用），null = 无可撤销。
   String? _undoBody;
 
@@ -218,28 +239,45 @@ class _PublishState extends State<Publish> {
   Future<void> _aiTitle() async {
     if (!_ensureAiReady()) return;
     if (_aiBusy) return;
-    setState(() => _aiBusy = true);
+    final token = AiCancelToken();
+    setState(() {
+      _aiBusy = true;
+      _aiToken = token;
+    });
     try {
       final t = await AiWritingService.suggestTitle(
         title: _titleCtl.text.trim(),
         content: _bodyCtl.text.trim(),
+        cancelToken: token,
       );
       if (!mounted) return;
       setState(() => _titleCtl.text = t);
       appState.showToast('AI 已为你生成标题');
+    } on AiCancelledException {
+      // 主动停止不算失败，不弹错误提示。
     } catch (e) {
       if (mounted) {
-        appState.showToast(
-            AiWritingService.friendlyError(e));
+        appState.showToast(AiWritingService.friendlyError(e));
       }
     } finally {
-      if (mounted) setState(() => _aiBusy = false);
+      if (mounted && identical(_aiToken, token)) {
+        setState(() {
+          _aiBusy = false;
+          _aiToken = null;
+        });
+      }
     }
   }
 
   /// AI 帮写：面板选候选 → 替换/追加正文。
   Future<void> _aiWrite() async {
     if (!_ensureAiReady()) return;
+    if (_aiBusy) return;
+    final token = AiCancelToken();
+    setState(() {
+      _aiBusy = true;
+      _aiToken = token;
+    });
     final result = await showModalBottomSheet<(String, bool)>(
       context: context,
       backgroundColor: Colors.white,
@@ -250,8 +288,15 @@ class _PublishState extends State<Publish> {
       builder: (ctx) => AiWritePanel(
         title: _titleCtl.text.trim(),
         content: _bodyCtl.text.trim(),
+        cancelToken: token,
       ),
     );
+    if (mounted && identical(_aiToken, token)) {
+      setState(() {
+        _aiBusy = false;
+        _aiToken = null;
+      });
+    }
     if (result == null || !mounted) return;
     final (text, append) = result;
     setState(() {
@@ -276,22 +321,32 @@ class _PublishState extends State<Publish> {
       return;
     }
     if (_aiBusy) return;
-    setState(() => _aiBusy = true);
+    final token = AiCancelToken();
+    setState(() {
+      _aiBusy = true;
+      _aiToken = token;
+    });
     try {
-      final polished = await AiWritingService.polish(body);
+      final polished = await AiWritingService.polish(body, cancelToken: token);
       if (!mounted) return;
       setState(() {
         _undoBody = _bodyCtl.text;
         _bodyCtl.text = polished;
       });
       appState.showToast('AI 美化完成，可撤销');
+    } on AiCancelledException {
+      // 主动停止不算失败，不弹错误提示。
     } catch (e) {
       if (mounted) {
-        appState.showToast(
-            AiWritingService.friendlyError(e));
+        appState.showToast(AiWritingService.friendlyError(e));
       }
     } finally {
-      if (mounted) setState(() => _aiBusy = false);
+      if (mounted && identical(_aiToken, token)) {
+        setState(() {
+          _aiBusy = false;
+          _aiToken = null;
+        });
+      }
     }
   }
 
@@ -319,7 +374,10 @@ class _PublishState extends State<Publish> {
     if (lb.localBridgeAvailable) {
       // 壳内：原生文件面板，直接落本机磁盘（单机模式）。
       final refs = await lb.pickMediaLocal(
-          allowVideo: allowVideo, videoOnly: videoOnly, maxCount: remaining);
+        allowVideo: allowVideo,
+        videoOnly: videoOnly,
+        maxCount: remaining,
+      );
       if (refs.isEmpty) return; // 用户取消不算错
       final added = _filterByKind(refs.map(_MediaItem.fromLocal).toList());
       if (added.isEmpty) return;
@@ -338,8 +396,7 @@ class _PublishState extends State<Publish> {
     }
     var ignored = 0;
     for (final m in list) {
-      if ((videoOnly && !m.isVideo) ||
-          (_kind == 'image_text' && m.isVideo)) {
+      if ((videoOnly && !m.isVideo) || (_kind == 'image_text' && m.isVideo)) {
         ignored++;
         continue;
       }
@@ -354,9 +411,9 @@ class _PublishState extends State<Publish> {
       _items.add(_MediaItem.fromBytes(m));
     }
     if (ignored > 0) {
-      appState.showToast(videoOnly
-          ? '已忽略 $ignored 个图片，上传视频只支持视频'
-          : '已忽略 $ignored 个视频，上传图文只支持图片');
+      appState.showToast(
+        videoOnly ? '已忽略 $ignored 个图片，上传视频只支持视频' : '已忽略 $ignored 个视频，上传图文只支持图片',
+      );
     }
     if (mounted) setState(() {});
     _ensureFrames();
@@ -368,14 +425,18 @@ class _PublishState extends State<Publish> {
     if (_kind == 'video') {
       final kept = incoming.where((e) => e.isVideo).toList();
       if (kept.length != incoming.length) {
-        appState.showToast('上传视频只支持视频，已忽略 ${incoming.length - kept.length} 个图片');
+        appState.showToast(
+          '上传视频只支持视频，已忽略 ${incoming.length - kept.length} 个图片',
+        );
       }
       return kept;
     }
     if (_kind == 'image_text') {
       final kept = incoming.where((e) => !e.isVideo).toList();
       if (kept.length != incoming.length) {
-        appState.showToast('上传图文只支持图片，已忽略 ${incoming.length - kept.length} 个视频');
+        appState.showToast(
+          '上传图文只支持图片，已忽略 ${incoming.length - kept.length} 个视频',
+        );
       }
       return kept;
     }
@@ -407,11 +468,12 @@ class _PublishState extends State<Publish> {
   Future<void> _submit() async {
     final title = _titleCtl.text.trim();
     if (title.isEmpty) {
-      appState.showToast(_kind == 'app' ? '给你的应用起个名字吧' : '先起个标题吧');
+      setState(() => _titleMissing = true);
+      appState.showToast(_titleRequiredText);
       return;
     }
     if (_kind == 'app' && _urlCtl.text.trim().isEmpty) {
-      appState.showToast('请填写网站地址');
+      appState.showToast('请填写网站地址（必填）');
       return;
     }
     if (_submitting) return;
@@ -426,7 +488,11 @@ class _PublishState extends State<Publish> {
     if (!CloudRepo.available && !_editing) {
       try {
         bridge.publishEx(
-            _kind, title, _bodyCtl.text.trim(), _urlCtl.text.trim());
+          _kind,
+          title,
+          _bodyCtl.text.trim(),
+          _urlCtl.text.trim(),
+        );
       } catch (_) {
         appState.showToast('发布失败');
         return;
@@ -441,7 +507,9 @@ class _PublishState extends State<Publish> {
       final url = _urlCtl.text.trim();
 
       // —— 按用户排好的顺序逐个上传新媒体 ——
-      final byteItems = _items.where((e) => e.origin == _MediaOrigin.bytes).length;
+      final byteItems = _items
+          .where((e) => e.origin == _MediaOrigin.bytes)
+          .length;
       var uploadedCount = 0;
       final allPaths = <String>[];
       for (final item in _items) {
@@ -454,11 +522,16 @@ class _PublishState extends State<Publish> {
             uploadedCount++;
             setState(() => _uploading = '上传中 $uploadedCount/$byteItems');
             final m = item.bytes!;
-            final path = await CloudRepo.uploadMedia(m.bytes, m.name, m.contentType);
+            final path = await CloudRepo.uploadMedia(
+              m.bytes,
+              m.name,
+              m.contentType,
+            );
             if (path == null) {
               setState(() => _uploading = null);
               appState.showToast(
-                  '第 $uploadedCount 个文件上传失败（${m.sizeText}），换个文件试试');
+                '第 $uploadedCount 个文件上传失败（${m.sizeText}），换个文件试试',
+              );
               return;
             }
             allPaths.add(path);
@@ -476,7 +549,11 @@ class _PublishState extends State<Publish> {
         }
       }
       if (chosenCover != null) {
-        final p = await CloudRepo.uploadMedia(chosenCover, 'cover.jpg', 'image/jpeg');
+        final p = await CloudRepo.uploadMedia(
+          chosenCover,
+          'cover.jpg',
+          'image/jpeg',
+        );
         if (p != null) cover = p;
       }
 
@@ -485,9 +562,9 @@ class _PublishState extends State<Publish> {
       final kind = _kind == 'app'
           ? 'app'
           : (_kind == 'video' ||
-                  (allPaths.isNotEmpty && allPaths.every(Note.pathIsVideo))
-              ? 'video'
-              : 'image_text');
+                    (allPaths.isNotEmpty && allPaths.every(Note.pathIsVideo))
+                ? 'video'
+                : 'image_text');
 
       if (_editing) {
         final ok = await CloudRepo.updateNote(
@@ -534,6 +611,11 @@ class _PublishState extends State<Publish> {
   /// 单机优先提交：落本机磁盘；选「发布到广场」时进发件箱，
   /// 联网后自动补传（当场在线则立即上传）。
   Future<void> _submitLocal() async {
+    // 「发布到广场」是云社交动作，必须登录；仅本机保存不需要账号。
+    if (_scope == 'discover' && !appState.loggedIn) {
+      appState.openLogin('发布到广场需要先登录');
+      return;
+    }
     setState(() => _submitting = true);
     try {
       final now = DateTime.now();
@@ -551,9 +633,9 @@ class _PublishState extends State<Publish> {
       final kind = _kind == 'app'
           ? 'app'
           : (_kind == 'video' ||
-                  (localRefs.isNotEmpty && localRefs.every((m) => m.isVideo))
-              ? 'video'
-              : 'image_text');
+                    (localRefs.isNotEmpty && localRefs.every((m) => m.isVideo))
+                ? 'video'
+                : 'image_text');
       // 用户指定的封面优先，落盘后记录 ref
       lb.LocalMediaRef? cover = _pickRefCover(localRefs);
       for (final item in _items) {
@@ -569,16 +651,23 @@ class _PublishState extends State<Publish> {
         title: _titleCtl.text.trim(),
         content: _bodyCtl.text.trim(),
         url: _kind == 'app' ? _urlCtl.text.trim() : null,
+        channelId: _channelId,
         createdAt: now,
         scope: _scope == 'discover' ? 'discover' : 'local',
         status: 'local',
         media: localRefs
-            .map((m) => LocalMedia(
+            .map(
+              (m) => LocalMedia(
                 ref: m.ref,
                 name: m.name,
                 isVideo: m.isVideo,
                 width: m.width,
-                height: m.height))
+                height: m.height,
+                capturedAt: m.capturedAt,
+                latitude: m.latitude,
+                longitude: m.longitude,
+              ),
+            )
             .toList(),
         coverRef: cover?.ref,
         coverWidth: cover?.width ?? 0,
@@ -620,7 +709,8 @@ class _PublishState extends State<Publish> {
       Builder(
         builder: (ctx) => QDialogCard(
           title: _editing ? '已保存' : '发布成功',
-          message: customMessage ??
+          message:
+              customMessage ??
               (_kind == 'app'
                   ? '网站已提交，稍后会在「发现」的应用集市里展示'
                   : '内容已保存到云端，稍后会在「推荐」里展示'),
@@ -628,17 +718,23 @@ class _PublishState extends State<Publish> {
           heroIcon: true,
           actions: [
             Expanded(
-              child: QDialogSecondaryButton('回到首页', onTap: () {
-                Navigator.of(ctx).pop();
-                appState.goTab('feed');
-              }),
+              child: QDialogSecondaryButton(
+                '回到首页',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  appState.goTab('feed');
+                },
+              ),
             ),
             const SizedBox(width: kSpace3),
             Expanded(
-              child: QDialogPrimaryButton('去我的主页', onTap: () {
-                Navigator.of(ctx).pop();
-                appState.goTab('profile');
-              }),
+              child: QDialogPrimaryButton(
+                '去我的主页',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  appState.goTab('profile');
+                },
+              ),
             ),
           ],
         ),
@@ -661,9 +757,14 @@ class _PublishState extends State<Publish> {
           icon: const Icon(Icons.arrow_back_ios_new, size: 18, color: kText),
           onPressed: () => appState.pop(),
         ),
-        title: Text(_editing ? '编辑内容' : '发布',
-            style: const TextStyle(
-                fontSize: kFontLg, fontWeight: FontWeight.bold, color: kText)),
+        title: Text(
+          _editing ? '编辑内容' : '发布',
+          style: const TextStyle(
+            fontSize: kFontLg,
+            fontWeight: FontWeight.bold,
+            color: kText,
+          ),
+        ),
         centerTitle: true,
         actions: [
           Padding(
@@ -684,9 +785,10 @@ class _PublishState extends State<Publish> {
                     boxShadow: _canSubmit
                         ? [
                             BoxShadow(
-                                color: kBrand.withValues(alpha: 0.28),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3))
+                              color: kBrand.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
                           ]
                         : null,
                   ),
@@ -695,25 +797,34 @@ class _PublishState extends State<Publish> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const SizedBox(
-                                width: 13,
-                                height: 13,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white)),
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
                             if (_uploading != null) ...[
                               const SizedBox(width: kSpace2),
-                              Text(_uploading!,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: kFontXs,
-                                      fontWeight: FontWeight.w600)),
+                              Text(
+                                _uploading!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: kFontXs,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ],
                           ],
                         )
-                      : Text(_editing ? '保存' : '发布',
+                      : Text(
+                          _editing ? '保存' : '发布',
                           style: TextStyle(
-                              color: _canSubmit ? Colors.white : kSub,
-                              fontSize: kFontSm,
-                              fontWeight: FontWeight.bold)),
+                            color: _canSubmit ? Colors.white : kSub,
+                            fontSize: kFontSm,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                 ),
               ),
             ),
@@ -728,9 +839,7 @@ class _PublishState extends State<Publish> {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: SingleChildScrollView(child: _editorForm()),
-                ),
+                Expanded(child: SingleChildScrollView(child: _editorForm())),
                 Container(width: 1, color: kLine),
                 SizedBox(width: 380, child: _desktopPreview()),
               ],
@@ -745,268 +854,333 @@ class _PublishState extends State<Publish> {
   /// 编辑表单（宽窄屏共用，唯一内容源）。
   Widget _editorForm() {
     return Padding(
-          padding: const EdgeInsets.all(kSpace4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.all(kSpace4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // —— 发布入口：小红书式分开「上传视频 / 上传图文 / 写长文 / 网站」——
+          // 仅本机 / 发布到广场的单机选择原样保留在下一行。
+          Wrap(
+            spacing: kSpace2,
+            runSpacing: kSpace2,
             children: [
-              // —— 发布入口：小红书式分开「上传视频 / 上传图文 / 写长文 / 网站」——
-              // 仅本机 / 发布到广场的单机选择原样保留在下一行。
-              Wrap(
-                spacing: kSpace2,
-                runSpacing: kSpace2,
-                children: [
-                  _kindChip('上传视频', Icons.video_library_outlined,
-                      on: _kind == 'video', onTap: () => _setKind('video')),
-                  _kindChip('上传图文', Icons.auto_awesome_mosaic_outlined,
-                      on: _kind == 'image_text',
-                      onTap: () => _setKind('image_text')),
-                  _kindChip('写长文', Icons.notes_rounded,
-                      on: _kind == 'text', onTap: () => _setKind('text')),
-                  _kindChip('网站', Icons.public,
-                      on: _kind == 'app', onTap: () => _setKind('app')),
-                ],
+              _kindChip(
+                '上传视频',
+                Icons.video_library_outlined,
+                on: _kind == 'video',
+                onTap: () => _setKind('video'),
               ),
-              // —— 可见范围：仅本机 / 发布到广场（单机能力仅壳内可用）——
-              if (lb.localBridgeAvailable && !_editing) ...[
-                const SizedBox(height: kSpace3),
-                Row(
-                  children: [
-                    _kindChip('仅本机', Icons.computer_outlined,
-                        on: _scope == 'local',
-                        onTap: () => _setScope('local')),
-                    const SizedBox(width: kSpace2),
-                    _kindChip('发布到广场', Icons.public_rounded,
-                        on: _scope == 'discover',
-                        onTap: () => _setScope('discover')),
-                  ],
+              _kindChip(
+                '上传图文',
+                Icons.auto_awesome_mosaic_outlined,
+                on: _kind == 'image_text',
+                onTap: () => _setKind('image_text'),
+              ),
+              _kindChip(
+                '写长文',
+                Icons.notes_rounded,
+                on: _kind == 'text',
+                onTap: () => _setKind('text'),
+              ),
+              if (!lb.localBridgeAvailable)
+                _kindChip(
+                  '网站',
+                  Icons.public,
+                  on: _kind == 'app',
+                  onTap: () => _setKind('app'),
                 ),
-                Padding(
-                  padding: const EdgeInsets.only(top: kSpace2),
-                  child: Text(_scopeHint,
-                      style: const TextStyle(
-                          fontSize: kFontXs, color: kSub, height: 1.5)),
+            ],
+          ),
+          // —— 可见范围：仅本机 / 发布到广场（单机能力仅壳内可用）——
+          if (lb.localBridgeAvailable && !_editing) ...[
+            const SizedBox(height: kSpace3),
+            Row(
+              children: [
+                _kindChip(
+                  '本机空间',
+                  Icons.computer_outlined,
+                  on: _scope == 'local',
+                  onTap: () => _setScope('local'),
+                ),
+                const SizedBox(width: kSpace2),
+                _kindChip(
+                  '同步到云端',
+                  Icons.public_rounded,
+                  on: _scope == 'discover',
+                  onTap: () => _setScope('discover'),
                 ),
               ],
-              // 媒体区前置（小红书移动端式）：先选图 → 再写标题正文 → 话题紧随其后，
-              // 不再需要翻过一整片平铺网格才能找到标签入口。
-              const SizedBox(height: kSpace3),
-              if (_kind == 'text') _textEntryCard() else _mediaSection(),
-              if (_kind == 'video') _videoCoverCard(),
-              const SizedBox(height: kSpace4),
-              // 标题 + 右侧「智能标题」胶囊（小红书创作平台式，紧贴标题行）
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _titleCtl,
-                      decoration: InputDecoration(
-                        hintText: _kind == 'app'
-                            ? '给你的应用起个名字~'
-                            : '填写标题会有更多赞哦',
-                        hintStyle: const TextStyle(
-                            color: kPlaceholder,
-                            fontWeight: FontWeight.normal,
-                            fontSize: kFontLg),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: kSpace2),
+              child: Text(
+                _scopeHint,
+                style: const TextStyle(
+                  fontSize: kFontXs,
+                  color: kSub,
+                  height: 1.5,
+                ),
+              ),
+            ),
+          ],
+          // 媒体区前置（小红书移动端式）：先选图 → 再写标题正文 → 话题紧随其后，
+          // 不再需要翻过一整片平铺网格才能找到标签入口。
+          const SizedBox(height: kSpace3),
+          if (_kind == 'text') _textEntryCard() else _mediaSection(),
+          if (_kind == 'video') _videoCoverCard(),
+          const SizedBox(height: kSpace4),
+          // 标题 + 右侧「智能标题」胶囊（小红书创作平台式，紧贴标题行）
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _titleCtl,
+                  decoration: InputDecoration(
+                    hintText: _kind == 'app' ? '应用名称（必填）' : '写个标题吧（必填）',
+                    hintStyle: const TextStyle(
+                      color: kPlaceholder,
+                      fontWeight: FontWeight.normal,
+                      fontSize: kFontLg,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                    errorText: _titleMissing ? _titleRequiredText : null,
+                    errorStyle: const TextStyle(fontSize: kFontXs, color: kBrand2),
+                  ),
+                  style: const TextStyle(
+                    fontSize: kFontLg,
+                    fontWeight: FontWeight.bold,
+                    color: kText,
+                  ),
+                ),
+              ),
+              const SizedBox(width: kSpace2),
+              QPressable(
+                onTap: _aiBusy ? _stopAi : _aiTitle,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _aiBusy ? kBrand2.withValues(alpha: 0.08) : kBg,
+                    borderRadius: BorderRadius.circular(kRadiusLg),
+                    border: Border.all(color: _aiBusy ? kBrand2 : kLine),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _aiBusy ? Icons.stop_circle_outlined : Icons.auto_awesome_rounded,
+                        size: 13,
+                        color: _aiBusy ? kBrand2 : kBrand,
                       ),
-                      style: const TextStyle(
-                          fontSize: kFontLg,
-                          fontWeight: FontWeight.bold,
-                          color: kText),
+                      const SizedBox(width: 3),
+                      Text(
+                        _aiBusy ? '停止生成' : '智能标题',
+                        style: TextStyle(
+                          fontSize: kFontXs,
+                          color: _aiBusy ? kBrand2 : kText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: kSpace3),
+          TextField(
+            controller: _bodyCtl,
+            maxLines: null,
+            minLines: _kind == 'app' ? 3 : 6,
+            keyboardType: TextInputType.multiline,
+            decoration: InputDecoration(
+              hintText: _kind == 'app' ? '一句话说清楚这个应用能做什么...' : '分享你的故事...',
+              hintStyle: const TextStyle(
+                color: kPlaceholder,
+                fontSize: kFontMd,
+              ),
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+            style: const TextStyle(
+              fontSize: kFontMd,
+              height: 1.6,
+              color: kText,
+            ),
+          ),
+          // 话题紧贴正文（小红书式：文字和 # 标签在一起，不另起工具栏）
+          const SizedBox(height: kSpace2),
+          SizedBox(
+            height: 30,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                _topicChip('日常生活'),
+                _topicChip('记录生活'),
+                _topicChip('周末去哪儿'),
+                _topicChip('好物分享'),
+                _topicChip('随手拍'),
+                const SizedBox(width: kSpace2),
+                QPressable(
+                  onTap: _startCustomTopic,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: kBrandSoft,
+                      borderRadius: BorderRadius.circular(kRadiusLg),
+                    ),
+                    child: const Text(
+                      '# 自定义',
+                      style: TextStyle(fontSize: kFontXs, color: kBrand),
                     ),
                   ),
-                  const SizedBox(width: kSpace2),
+                ),
+                if (localNoteStore.channels.isNotEmpty) ...[
+                  const SizedBox(height: kSpace2),
+                  DropdownButtonFormField<String?>(
+                    value: _channelId,
+                    decoration: const InputDecoration(
+                      labelText: '保存到频道',
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('暂不归入频道'),
+                      ),
+                      ...localNoteStore.channels.map(
+                        (c) => DropdownMenuItem<String?>(
+                          value: c.id,
+                          child: Text(c.name),
+                        ),
+                      ),
+                    ],
+                    onChanged: (value) => setState(() => _channelId = value),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          // 话题下方工具行（小红书式：# 话题 / @ 用户 / 表情 + 字数）
+          const SizedBox(height: kSpace2),
+          Row(
+            children: [
+              QPressable(
+                onTap: _startCustomTopic,
+                child: _option(Icons.tag_rounded, '话题'),
+              ),
+              const SizedBox(width: kSpace4),
+              QPressable(
+                onTap: () => _insertAt('@'),
+                child: _option(Icons.alternate_email_rounded, '用户'),
+              ),
+              const Spacer(),
+              Text(
+                '${_bodyCtl.text.trim().length}/1000',
+                style: const TextStyle(fontSize: kFontXs, color: kSub),
+              ),
+            ],
+          ),
+          // —— 网站：地址输入 ——
+          if (_kind == 'app') ...[
+            const SizedBox(height: kSpace3),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: kSpace3,
+                vertical: kSpace1,
+              ),
+              decoration: BoxDecoration(
+                color: kBg,
+                borderRadius: BorderRadius.circular(kRadiusXs),
+                border: Border.all(color: kLine),
+              ),
+              child: TextField(
+                controller: _urlCtl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  hintText: 'https:// 你的网站地址（应用内直接打开）',
+                  hintStyle: TextStyle(color: kPlaceholder, fontSize: kFontSm),
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+                style: const TextStyle(fontSize: kFontSm, color: kText),
+              ),
+            ),
+          ],
+          const SizedBox(height: kSpace4),
+          Container(height: 1, color: kLine),
+          const SizedBox(height: kSpace3),
+          Wrap(
+            spacing: kSpace4,
+            runSpacing: kSpace3,
+            children: [
+              _option(Icons.location_on_outlined, '你在哪里'),
+              _option(Icons.alternate_email_rounded, '@ 好友'),
+              QPressable(
+                onTap: _textToImage,
+                child: _option(Icons.texture_rounded, '文字成图'),
+              ),
+              if (_aiBusy)
+                QPressable(
+                  onTap: _stopAi,
+                  child: _option(Icons.stop_circle_outlined, '停止生成'),
+                ),
+              if (!_aiBusy)
+                QPressable(
+                  onTap: _aiWrite,
+                  child: _option(Icons.edit_note_rounded, 'AI 帮写'),
+                ),
+              if (!_aiBusy)
+                QPressable(
+                  onTap: _aiPolish,
+                  child: _option(Icons.auto_fix_high_rounded, 'AI 美化'),
+                ),
+            ],
+          ),
+          // AI 覆盖正文后的撤销入口
+          if (_undoBody != null)
+            Padding(
+              padding: const EdgeInsets.only(top: kSpace3),
+              child: Row(
+                children: [
                   QPressable(
-                    onTap: _aiBusy ? null : _aiTitle,
+                    onTap: _undoAi,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: kBg,
-                        borderRadius: BorderRadius.circular(kRadiusLg),
-                        border: Border.all(color: kLine),
+                        horizontal: kSpace3,
+                        vertical: kSpace1,
                       ),
-                      child: Row(
+                      decoration: BoxDecoration(
+                        color: kField,
+                        borderRadius: BorderRadius.circular(kRadiusLg),
+                      ),
+                      child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.auto_awesome_rounded,
-                              size: 13, color: kBrand),
-                          const SizedBox(width: 3),
-                          Text(_aiBusy ? '生成中…' : '智能标题',
-                              style: const TextStyle(
-                                  fontSize: kFontXs, color: kText)),
+                          Icon(Icons.undo_rounded, size: 13, color: kSub),
+                          SizedBox(width: kSpace1),
+                          Text(
+                            '撤销 AI 修改',
+                            style: TextStyle(fontSize: kFontXs, color: kSub),
+                          ),
                         ],
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: kSpace3),
-              TextField(
-                controller: _bodyCtl,
-                maxLines: null,
-                minLines: _kind == 'app' ? 3 : 6,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  hintText: _kind == 'app'
-                      ? '一句话说清楚这个应用能做什么...'
-                      : '分享你的故事...',
-                  hintStyle: const TextStyle(color: kPlaceholder, fontSize: kFontMd),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-                style: const TextStyle(fontSize: kFontMd, height: 1.6, color: kText),
-              ),
-              // 话题紧贴正文（小红书式：文字和 # 标签在一起，不另起工具栏）
-              const SizedBox(height: kSpace2),
-              SizedBox(
-                height: 30,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    _topicChip('日常生活'),
-                    _topicChip('记录生活'),
-                    _topicChip('周末去哪儿'),
-                    _topicChip('好物分享'),
-                    _topicChip('随手拍'),
-                    const SizedBox(width: kSpace2),
-                    QPressable(
-                      onTap: _startCustomTopic,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: kBrandSoft,
-                          borderRadius: BorderRadius.circular(kRadiusLg),
-                        ),
-                        child: const Text('# 自定义',
-                            style: TextStyle(
-                                fontSize: kFontXs, color: kBrand)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // 话题下方工具行（小红书式：# 话题 / @ 用户 / 表情 + 字数）
-              const SizedBox(height: kSpace2),
-              Row(
-                children: [
-                  QPressable(
-                    onTap: _startCustomTopic,
-                    child: _option(Icons.tag_rounded, '话题'),
-                  ),
-                  const SizedBox(width: kSpace4),
-                  QPressable(
-                    onTap: () => _insertAt('@'),
-                    child: _option(Icons.alternate_email_rounded, '用户'),
-                  ),
-                  const Spacer(),
-                  Text('${_bodyCtl.text.trim().length}/1000',
-                      style: const TextStyle(fontSize: kFontXs, color: kSub)),
-                ],
-              ),
-              // —— 网站：地址输入 ——
-              if (_kind == 'app') ...[
-                const SizedBox(height: kSpace3),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: kSpace3, vertical: kSpace1),
-                  decoration: BoxDecoration(
-                    color: kBg,
-                    borderRadius: BorderRadius.circular(kRadiusXs),
-                    border: Border.all(color: kLine),
-                  ),
-                  child: TextField(
-                    controller: _urlCtl,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      hintText: 'https:// 你的网站地址（应用内直接打开）',
-                      hintStyle:
-                          TextStyle(color: kPlaceholder, fontSize: kFontSm),
-                      border: InputBorder.none,
-                      isDense: true,
-                    ),
-                    style: const TextStyle(fontSize: kFontSm, color: kText),
-                  ),
-                ),
-              ],
-              const SizedBox(height: kSpace4),
-              Container(height: 1, color: kLine),
-              const SizedBox(height: kSpace3),
-              Wrap(
-                spacing: kSpace4,
-                runSpacing: kSpace3,
-                children: [
-                  _option(Icons.location_on_outlined, '你在哪里'),
-                  _option(Icons.alternate_email_rounded, '@ 好友'),
-                  QPressable(
-                    onTap: _textToImage,
-                    child: _option(Icons.texture_rounded, '文字成图'),
-                  ),
-                  QPressable(
-                    onTap: _aiBusy ? null : _aiWrite,
-                    child: _aiBusy
-                        ? const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                  width: 12,
-                                  height: 12,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 1.6, color: kBrand)),
-                              SizedBox(width: kSpace1),
-                              Text('AI 思考中…',
-                                  style: TextStyle(
-                                      fontSize: kFontBody, color: kSub)),
-                            ],
-                          )
-                        : _option(Icons.edit_note_rounded, 'AI 帮写'),
-                  ),
-                  QPressable(
-                    onTap: _aiBusy ? null : _aiPolish,
-                    child: _option(Icons.auto_fix_high_rounded, 'AI 美化'),
-                  ),
-                ],
-              ),
-              // AI 覆盖正文后的撤销入口
-              if (_undoBody != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: kSpace3),
-                  child: Row(
-                    children: [
-                      QPressable(
-                        onTap: _undoAi,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: kSpace3, vertical: kSpace1),
-                          decoration: BoxDecoration(
-                            color: kField,
-                            borderRadius:
-                                BorderRadius.circular(kRadiusLg),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.undo_rounded,
-                                  size: 13, color: kSub),
-                              SizedBox(width: kSpace1),
-                              Text('撤销 AI 修改',
-                                  style: TextStyle(
-                                      fontSize: kFontXs, color: kSub)),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: kSpace5),
-            ],
-          ),
+            ),
+          const SizedBox(height: kSpace5),
+        ],
+      ),
     );
   }
 
@@ -1036,97 +1210,120 @@ class _PublishState extends State<Publish> {
             child: _previewTab == 'cover'
                 ? _coverPreview(cover, title, isVideo)
                 : Center(
-              child: Container(
-                width: 300,
-                height: 620,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: kLine, width: 2),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: cover != null
-                            ? Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  cover,
-                                  if (isVideo)
-                                    const Center(
-                                      child: Icon(Icons.play_circle_fill_rounded,
-                                          color: Colors.white, size: 44),
-                                    ),
-                                ],
-                              )
-                            : Container(
-                                color: kBrandSoft,
-                                alignment: Alignment.center,
-                                child: Icon(
-                                    isVideo
-                                        ? Icons.video_library_outlined
-                                        : Icons.image_outlined,
-                                    size: 44,
-                                    color: kBrand),
-                              ),
+                    child: Container(
+                      width: 300,
+                      height: 620,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(color: kLine, width: 2),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.all(12),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              title.isEmpty ? '标题会出现在这里' : title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: title.isEmpty ? kSub : kText),
+                            Expanded(
+                              child: cover != null
+                                  ? Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        cover,
+                                        if (isVideo)
+                                          const Center(
+                                            child: Icon(
+                                              Icons.play_circle_fill_rounded,
+                                              color: Colors.white,
+                                              size: 44,
+                                            ),
+                                          ),
+                                      ],
+                                    )
+                                  : Container(
+                                      color: kBrandSoft,
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        isVideo
+                                            ? Icons.video_library_outlined
+                                            : Icons.image_outlined,
+                                        size: 44,
+                                        color: kBrand,
+                                      ),
+                                    ),
                             ),
-                            if (body.isNotEmpty) ...[
-                              const SizedBox(height: 5),
-                              Text(body,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 12, color: kSub)),
-                            ],
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                CircleAvatar(
-                                    radius: 10,
-                                    backgroundColor: kBrandSoft,
-                                    child: Text(appState.displayName[0],
-                                        style: const TextStyle(
-                                            fontSize: 10, color: kBrand))),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(appState.displayName,
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title.isEmpty ? '标题会出现在这里' : title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                      color: title.isEmpty ? kSub : kText,
+                                    ),
+                                  ),
+                                  if (body.isNotEmpty) ...[
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      body,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                          fontSize: 11, color: kSub)),
-                                ),
-                                const Icon(Icons.favorite_border,
-                                    size: 15, color: kSub),
-                              ],
+                                        fontSize: 12,
+                                        color: kSub,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 10,
+                                        backgroundColor: kBrandSoft,
+                                        child: Text(
+                                          appState.displayName[0],
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: kBrand,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          appState.displayName,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: kSub,
+                                          ),
+                                        ),
+                                      ),
+                                      const Icon(
+                                        Icons.favorite_border,
+                                        size: 15,
+                                        color: kSub,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
           ),
           const SizedBox(height: kSpace2),
-          Text('$_mediaCount 个媒体 · ${_scope == 'local' ? '仅本机' : '发布到广场'}',
-              style: const TextStyle(fontSize: kFontXs, color: kSub)),
+          Text(
+            '$_mediaCount 个媒体 · ${_scope == 'local' ? '仅本机' : '发布到广场'}',
+            style: const TextStyle(fontSize: kFontXs, color: kSub),
+          ),
         ],
       ),
     );
@@ -1145,9 +1342,10 @@ class _PublishState extends State<Publish> {
               borderRadius: BorderRadius.circular(kRadiusMd),
               boxShadow: [
                 BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.10),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6)),
+                  color: Colors.black.withValues(alpha: 0.10),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
               ],
             ),
             clipBehavior: Clip.antiAlias,
@@ -1159,16 +1357,20 @@ class _PublishState extends State<Publish> {
                       color: kBrandSoft,
                       alignment: Alignment.center,
                       child: Icon(
-                          isVideo
-                              ? Icons.video_library_outlined
-                              : Icons.image_outlined,
-                          size: 48,
-                          color: kBrand),
+                        isVideo
+                            ? Icons.video_library_outlined
+                            : Icons.image_outlined,
+                        size: 48,
+                        color: kBrand,
+                      ),
                     ),
                 if (isVideo)
                   const Center(
-                    child: Icon(Icons.play_circle_fill_rounded,
-                        color: Colors.white70, size: 48),
+                    child: Icon(
+                      Icons.play_circle_fill_rounded,
+                      color: Colors.white70,
+                      size: 48,
+                    ),
                   ),
                 Positioned(
                   left: 0,
@@ -1191,9 +1393,10 @@ class _PublishState extends State<Publish> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          fontSize: kFontLg,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white),
+                        fontSize: kFontLg,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ),
@@ -1201,8 +1404,10 @@ class _PublishState extends State<Publish> {
             ),
           ),
           const SizedBox(height: kSpace3),
-          const Text('推荐 3:4 竖版封面，发布后按此图展示',
-              style: TextStyle(fontSize: kFontXs, color: kSub)),
+          const Text(
+            '推荐 3:4 竖版封面，发布后按此图展示',
+            style: TextStyle(fontSize: kFontXs, color: kSub),
+          ),
         ],
       ),
     );
@@ -1218,11 +1423,14 @@ class _PublishState extends State<Publish> {
           color: on ? kText : kField,
           borderRadius: BorderRadius.circular(kRadiusLg),
         ),
-        child: Text(label,
-            style: TextStyle(
-                fontSize: kFontSm,
-                fontWeight: on ? FontWeight.bold : FontWeight.normal,
-                color: on ? Colors.white : kSub)),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: kFontSm,
+            fontWeight: on ? FontWeight.bold : FontWeight.normal,
+            color: on ? Colors.white : kSub,
+          ),
+        ),
       ),
     );
   }
@@ -1243,33 +1451,38 @@ class _PublishState extends State<Publish> {
 
   /// 写长文入口：文字 → 模板卡片（对齐小红书「写长文 / 文字配图」）。
   Widget _textEntryCard() => QPressable(
-        onTap: _textToImage,
-        child: Container(
-          height: 120,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: kBrandSoft,
-            borderRadius: BorderRadius.circular(kRadiusMd),
-            border: Border.all(color: kBrand.withValues(alpha: 0.24)),
+    onTap: _textToImage,
+    child: Container(
+      height: 120,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: kBrandSoft,
+        borderRadius: BorderRadius.circular(kRadiusMd),
+        border: Border.all(color: kBrand.withValues(alpha: 0.24)),
+      ),
+      alignment: Alignment.center,
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.text_fields_rounded, color: kBrand, size: 28),
+          SizedBox(height: kSpace2),
+          Text(
+            '写文字，生成图片卡片',
+            style: TextStyle(
+              color: kBrand,
+              fontSize: kFontSm,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-          alignment: Alignment.center,
-          child: const Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.text_fields_rounded, color: kBrand, size: 28),
-              SizedBox(height: kSpace2),
-              Text('写文字，生成图片卡片',
-                  style: TextStyle(
-                      color: kBrand,
-                      fontSize: kFontSm,
-                      fontWeight: FontWeight.bold)),
-              SizedBox(height: kSpace1),
-              Text('在下方输入文字，点这里选模板生成',
-                  style: TextStyle(color: kSub, fontSize: kFontXs)),
-            ],
+          SizedBox(height: kSpace1),
+          Text(
+            '在下方输入文字，点这里选模板生成',
+            style: TextStyle(color: kSub, fontSize: kFontXs),
           ),
-        ),
-      );
+        ],
+      ),
+    ),
+  );
 
   /// 壳内异步抽帧，供「设置封面」卡片直接横滑选择。
   Future<void> _ensureFrames() async {
@@ -1282,7 +1495,9 @@ class _PublishState extends State<Publish> {
       } else if (item.origin == _MediaOrigin.bytes) {
         // 浏览器：blob: URL 同源，canvas 抽帧不 taint
         frames = await extractVideoFrames(
-            Uint8List.fromList(item.bytes!.bytes), count: 6);
+          Uint8List.fromList(item.bytes!.bytes),
+          count: 6,
+        );
       }
       if (frames.isEmpty || !mounted) return;
       setState(() => _frameCache[item] = frames);
@@ -1309,21 +1524,28 @@ class _PublishState extends State<Publish> {
         children: [
           Row(
             children: [
-              const Text('设置封面',
-                  style: TextStyle(
-                      fontSize: kFontBody,
-                      fontWeight: FontWeight.bold,
-                      color: kText)),
+              const Text(
+                '设置封面',
+                style: TextStyle(
+                  fontSize: kFontBody,
+                  fontWeight: FontWeight.bold,
+                  color: kText,
+                ),
+              ),
               const SizedBox(width: kSpace2),
               const Expanded(
-                child: Text('默认取第一帧 · 好封面更容易被点开',
-                    style: TextStyle(fontSize: kFontXs, color: kSub)),
+                child: Text(
+                  '默认取第一帧 · 好封面更容易被点开',
+                  style: TextStyle(fontSize: kFontXs, color: kSub),
+                ),
               ),
               QPressable(
                 onTap: () => _openCoverPicker(idx),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: kSpace3, vertical: kSpace1),
+                    horizontal: kSpace3,
+                    vertical: kSpace1,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(kRadiusLg),
@@ -1334,11 +1556,14 @@ class _PublishState extends State<Publish> {
                     children: [
                       Icon(Icons.auto_awesome_rounded, size: 13, color: kBrand),
                       SizedBox(width: 3),
-                      Text('一键生成',
-                          style: TextStyle(
-                              fontSize: kFontXs,
-                              color: kBrand,
-                              fontWeight: FontWeight.w600)),
+                      Text(
+                        '一键生成',
+                        style: TextStyle(
+                          fontSize: kFontXs,
+                          color: kBrand,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1371,35 +1596,46 @@ class _PublishState extends State<Publish> {
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(kRadiusXs),
                             border: Border.all(
-                                color: on ? kBrand : kLine, width: on ? 2 : 1),
+                              color: on ? kBrand : kLine,
+                              width: on ? 2 : 1,
+                            ),
                           ),
                           clipBehavior: Clip.antiAlias,
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              Image.memory(Uint8List.fromList(f),
-                                  fit: BoxFit.cover),
+                              Image.memory(
+                                Uint8List.fromList(f),
+                                fit: BoxFit.cover,
+                              ),
                               Positioned(
                                 left: 0,
                                 right: 0,
                                 bottom: 0,
                                 child: Container(
                                   color: Colors.black54,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 2),
-                                  child: Text('帧 ${i + 1}',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: kFontBadge)),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
+                                  child: Text(
+                                    '帧 ${i + 1}',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: kFontBadge,
+                                    ),
+                                  ),
                                 ),
                               ),
                               if (on)
                                 const Positioned(
                                   right: 2,
                                   top: 2,
-                                  child: Icon(Icons.check_circle,
-                                      color: kBrand, size: 16),
+                                  child: Icon(
+                                    Icons.check_circle,
+                                    color: kBrand,
+                                    size: 16,
+                                  ),
                                 ),
                             ],
                           ),
@@ -1423,13 +1659,14 @@ class _PublishState extends State<Publish> {
       children: [
         Row(
           children: [
-            Text(isApp
-                ? '介绍图片 / 视频'
-                : (_kind == 'video' ? '添加视频' : '添加图片'),
-                style: const TextStyle(
-                    fontSize: kFontBody,
-                    fontWeight: FontWeight.bold,
-                    color: kText)),
+            Text(
+              isApp ? '介绍图片 / 视频' : (_kind == 'video' ? '添加视频' : '添加图片'),
+              style: const TextStyle(
+                fontSize: kFontBody,
+                fontWeight: FontWeight.bold,
+                color: kText,
+              ),
+            ),
             const SizedBox(width: kSpace2),
             Text(
               isApp ? '可选' : '可选 · $_mediaCount/$_maxCount',
@@ -1441,7 +1678,9 @@ class _PublishState extends State<Publish> {
                 onTap: () => setState(() => _gridMode = !_gridMode),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: kSpace2, vertical: kSpace1),
+                    horizontal: kSpace2,
+                    vertical: kSpace1,
+                  ),
                   decoration: BoxDecoration(
                     color: kField,
                     borderRadius: BorderRadius.circular(kRadiusLg),
@@ -1450,15 +1689,17 @@ class _PublishState extends State<Publish> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                          _gridMode
-                              ? Icons.view_agenda_outlined
-                              : Icons.grid_view_rounded,
-                          size: 13,
-                          color: kSub),
+                        _gridMode
+                            ? Icons.view_agenda_outlined
+                            : Icons.grid_view_rounded,
+                        size: 13,
+                        color: kSub,
+                      ),
                       const SizedBox(width: 3),
-                      Text(_gridMode ? '横滑' : '平铺',
-                          style: const TextStyle(
-                              fontSize: kFontXs, color: kSub)),
+                      Text(
+                        _gridMode ? '横滑' : '平铺',
+                        style: const TextStyle(fontSize: kFontXs, color: kSub),
+                      ),
                     ],
                   ),
                 ),
@@ -1471,8 +1712,8 @@ class _PublishState extends State<Publish> {
             isApp
                 ? '按顺序展示，第一张图片（或你指定的封面）会成为封面'
                 : (_kind == 'video'
-                    ? '只可上传视频，长按拖动排序，下方单独设置封面'
-                    : '只可上传图片，长按拖动排序，第一张成为封面'),
+                      ? '只可上传视频，长按拖动排序，下方单独设置封面'
+                      : '只可上传图片，长按拖动排序，第一张成为封面'),
             style: const TextStyle(fontSize: kFontXs, color: kSub, height: 1.5),
           ),
         ),
@@ -1499,8 +1740,9 @@ class _PublishState extends State<Publish> {
         padding: const EdgeInsets.only(right: kSpace2),
         onReorder: (oldIndex, newIndex) {
           if (oldIndex >= _items.length) return; // 末尾的「添加」不参与排序
-          final target =
-              newIndex >= _items.length ? _items.length - 1 : newIndex;
+          final target = newIndex >= _items.length
+              ? _items.length - 1
+              : newIndex;
           _reorderMedia(oldIndex, target);
         },
         proxyDecorator: (child, index, animation) => Material(
@@ -1545,7 +1787,8 @@ class _PublishState extends State<Publish> {
               crossAxisSpacing: kSpace2,
               childAspectRatio: 1,
               children: [
-                for (var i = 0; i < _items.length; i++) _mediaTile(_items[i], i),
+                for (var i = 0; i < _items.length; i++)
+                  _mediaTile(_items[i], i),
                 if (_items.length < _maxCount) _addCell(),
               ],
             ),
@@ -1572,13 +1815,19 @@ class _PublishState extends State<Publish> {
           fit: StackFit.expand,
           children: [
             chosen
-                ? Image.memory(Uint8List.fromList(item.coverBytes!),
-                    fit: BoxFit.cover, gaplessPlayback: true)
+                ? Image.memory(
+                    Uint8List.fromList(item.coverBytes!),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                  )
                 : item.preview(fit: BoxFit.cover, fallback: placeholder),
             if (item.isVideo)
               const Center(
-                child: Icon(Icons.play_circle_fill_rounded,
-                    color: Colors.white, size: 28),
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
               ),
             // 左上角序号（小红书式）
             Positioned(
@@ -1588,12 +1837,17 @@ class _PublishState extends State<Publish> {
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                 decoration: BoxDecoration(
                   color: Colors.black54,
-                  borderRadius:
-                      BorderRadius.only(bottomRight: Radius.circular(kRadiusXs)),
+                  borderRadius: BorderRadius.only(
+                    bottomRight: Radius.circular(kRadiusXs),
+                  ),
                 ),
-                child: Text('${index + 1}',
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: kFontBadge)),
+                child: Text(
+                  '${index + 1}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: kFontBadge,
+                  ),
+                ),
               ),
             ),
             if (chosen)
@@ -1617,10 +1871,11 @@ class _PublishState extends State<Publish> {
                   width: 18,
                   height: 18,
                   decoration: const BoxDecoration(
-                      color: Colors.black54, shape: BoxShape.circle),
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                  ),
                   alignment: Alignment.center,
-                  child:
-                      const Icon(Icons.close, size: 12, color: Colors.white),
+                  child: const Icon(Icons.close, size: 12, color: Colors.white),
                 ),
               ),
             ),
@@ -1631,14 +1886,16 @@ class _PublishState extends State<Publish> {
   }
 
   Widget _miniTag(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.black54,
-          borderRadius: BorderRadius.circular(kRadiusXs),
-        ),
-        child:
-            Text(text, style: TextStyle(color: color, fontSize: kFontBadge)),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+    decoration: BoxDecoration(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(kRadiusXs),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontSize: kFontBadge),
+    ),
+  );
 
   /// 视频封面设置：壳内从视频均匀抽帧；也可从已选图片里挑一张。
   Future<void> _openCoverPicker(int index) async {
@@ -1672,7 +1929,8 @@ class _PublishState extends State<Publish> {
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusMd))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusMd)),
+      ),
       builder: (ctx) => _CoverPickerSheet(
         frames: frames,
         images: images,
@@ -1692,7 +1950,10 @@ class _PublishState extends State<Publish> {
     final isVideo = _kind == 'video';
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: kSpace6, horizontal: kSpace4),
+      padding: const EdgeInsets.symmetric(
+        vertical: kSpace6,
+        horizontal: kSpace4,
+      ),
       decoration: BoxDecoration(
         color: kField,
         borderRadius: BorderRadius.circular(kRadiusMd),
@@ -1711,9 +1972,7 @@ class _PublishState extends State<Publish> {
           Text(
             isVideo
                 ? '上传视频，或点击右侧开始创作'
-                : (isApp
-                    ? '上传介绍图片，或写文字生成图片'
-                    : '上传图片，或写文字生成图片'),
+                : (isApp ? '上传介绍图片，或写文字生成图片' : '上传图片，或写文字生成图片'),
             style: const TextStyle(fontSize: kFontSm, color: kSub),
           ),
           const SizedBox(height: kSpace3),
@@ -1740,12 +1999,16 @@ class _PublishState extends State<Publish> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.auto_awesome_rounded,
-                          size: 15, color: kBrand),
+                      const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 15,
+                        color: kBrand,
+                      ),
                       const SizedBox(width: kSpace1),
-                      Text('文字配图',
-                          style: const TextStyle(
-                              fontSize: kFontSm, color: kText)),
+                      Text(
+                        '文字配图',
+                        style: const TextStyle(fontSize: kFontSm, color: kText),
+                      ),
                     ],
                   ),
                 ),
@@ -1772,13 +2035,20 @@ class _PublishState extends State<Publish> {
     );
   }
 
-  Widget _kindChip(String label, IconData icon,
-      {required bool on, required VoidCallback onTap}) {
+  Widget _kindChip(
+    String label,
+    IconData icon, {
+    required bool on,
+    required VoidCallback onTap,
+  }) {
     return QPressable(
       onTap: onTap,
       child: AnimatedContainer(
         duration: kDurFast,
-        padding: const EdgeInsets.symmetric(horizontal: kSpace4, vertical: kSpace2),
+        padding: const EdgeInsets.symmetric(
+          horizontal: kSpace4,
+          vertical: kSpace2,
+        ),
         decoration: BoxDecoration(
           gradient: on ? kBrandGradient : null,
           color: on ? null : kField,
@@ -1786,9 +2056,10 @@ class _PublishState extends State<Publish> {
           boxShadow: on
               ? [
                   BoxShadow(
-                      color: kBrand.withValues(alpha: 0.26),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3))
+                    color: kBrand.withValues(alpha: 0.26),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
                 ]
               : null,
         ),
@@ -1797,11 +2068,14 @@ class _PublishState extends State<Publish> {
           children: [
             Icon(icon, size: 15, color: on ? Colors.white : kSub),
             const SizedBox(width: kSpace1),
-            Text(label,
-                style: TextStyle(
-                    fontSize: kFontSm,
-                    fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                    color: on ? Colors.white : kSub)),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: kFontSm,
+                fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                color: on ? Colors.white : kSub,
+              ),
+            ),
           ],
         ),
       ),
@@ -1869,7 +2143,10 @@ class _PublishState extends State<Publish> {
     final ts = DateTime.now().millisecondsSinceEpoch;
     setState(() {
       _items.add(
-          _MediaItem.fromBytes(MediaPick(bytes, 'text_card_$ts.png', 'image/png')));
+        _MediaItem.fromBytes(
+          MediaPick(bytes, 'text_card_$ts.png', 'image/png'),
+        ),
+      );
       // 生成卡片后回到图文流程，直接可以写标题发布
       if (_kind == 'text') _kind = 'image_text';
     });
@@ -1891,7 +2168,8 @@ class _PublishState extends State<Publish> {
     ctl.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(
-          offset: (start + insert.length).clamp(0, next.length)),
+        offset: (start + insert.length).clamp(0, next.length),
+      ),
     );
   }
 
@@ -1912,27 +2190,31 @@ class _PublishState extends State<Publish> {
   }
 
   Widget _topicChip(String tag) => QPressable(
-        onTap: () => _insertHashtag(tag),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: kField,
-            borderRadius: BorderRadius.circular(kRadiusLg),
-          ),
-          child: Text('#$tag',
-              style: const TextStyle(fontSize: kFontXs, color: kSub)),
-        ),
-      );
+    onTap: () => _insertHashtag(tag),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: kField,
+        borderRadius: BorderRadius.circular(kRadiusLg),
+      ),
+      child: Text(
+        '#$tag',
+        style: const TextStyle(fontSize: kFontXs, color: kSub),
+      ),
+    ),
+  );
 
   Widget _option(IconData icon, String label) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: kBrand),
-          const SizedBox(width: kSpace1),
-          Text(label,
-              style: const TextStyle(fontSize: kFontBody, color: kText)),
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 16, color: kBrand),
+      const SizedBox(width: kSpace1),
+      Text(
+        label,
+        style: const TextStyle(fontSize: kFontBody, color: kText),
+      ),
+    ],
+  );
 }
 
 /// 文字成图模板选择弹层：真实模板卡片等比缩放预览。
@@ -1955,11 +2237,14 @@ class _TemplatePickerSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('选一个模板，把文字变成图片',
-                style: TextStyle(
-                    fontSize: kFontLg,
-                    fontWeight: FontWeight.bold,
-                    color: kText)),
+            const Text(
+              '选一个模板，把文字变成图片',
+              style: TextStyle(
+                fontSize: kFontLg,
+                fontWeight: FontWeight.bold,
+                color: kText,
+              ),
+            ),
             const SizedBox(height: kSpace4),
             GridView.count(
               crossAxisCount: 2,
@@ -1981,8 +2266,7 @@ class _TemplatePickerSheet extends StatelessWidget {
                             child: Container(
                               decoration: BoxDecoration(
                                 boxShadow: kCardShadow,
-                                borderRadius:
-                                    BorderRadius.circular(kRadiusMd),
+                                borderRadius: BorderRadius.circular(kRadiusMd),
                               ),
                               child: FittedBox(
                                 fit: BoxFit.fill,
@@ -2001,9 +2285,13 @@ class _TemplatePickerSheet extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: kSpace1),
-                        Text(tpl.name,
-                            style: const TextStyle(
-                                fontSize: kFontXs, color: kSub)),
+                        Text(
+                          tpl.name,
+                          style: const TextStyle(
+                            fontSize: kFontXs,
+                            color: kSub,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -2061,11 +2349,14 @@ class _CoverPickerSheetState extends State<_CoverPickerSheet> {
           children: [
             Row(
               children: [
-                const Text('设置视频封面',
-                    style: TextStyle(
-                        fontSize: kFontLg,
-                        fontWeight: FontWeight.bold,
-                        color: kText)),
+                const Text(
+                  '设置视频封面',
+                  style: TextStyle(
+                    fontSize: kFontLg,
+                    fontWeight: FontWeight.bold,
+                    color: kText,
+                  ),
+                ),
                 const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.close, size: 18, color: kSub),
@@ -2078,14 +2369,18 @@ class _CoverPickerSheetState extends State<_CoverPickerSheet> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: kSpace5),
                 child: Center(
-                  child: Text('当前环境无法抽帧，也还没有其他图片可选',
-                      style: TextStyle(fontSize: kFontSm, color: kSub)),
+                  child: Text(
+                    '当前环境无法抽帧，也还没有其他图片可选',
+                    style: TextStyle(fontSize: kFontSm, color: kSub),
+                  ),
                 ),
               )
             else ...[
               if (frames.isNotEmpty) ...[
-                const Text('视频帧（均匀取 6 帧）',
-                    style: TextStyle(fontSize: kFontSm, color: kSub)),
+                const Text(
+                  '视频帧（均匀取 6 帧）',
+                  style: TextStyle(fontSize: kFontSm, color: kSub),
+                ),
                 const SizedBox(height: kSpace2),
                 SizedBox(
                   height: 78,
@@ -2099,8 +2394,10 @@ class _CoverPickerSheetState extends State<_CoverPickerSheet> {
               ],
               if (widget.images.isNotEmpty) ...[
                 const SizedBox(height: kSpace3),
-                const Text('从已选图片中挑一张',
-                    style: TextStyle(fontSize: kFontSm, color: kSub)),
+                const Text(
+                  '从已选图片中挑一张',
+                  style: TextStyle(fontSize: kFontSm, color: kSub),
+                ),
                 const SizedBox(height: kSpace2),
                 SizedBox(
                   height: 78,
@@ -2117,8 +2414,10 @@ class _CoverPickerSheetState extends State<_CoverPickerSheet> {
             Row(
               children: [
                 Expanded(
-                  child: QDialogSecondaryButton('恢复默认',
-                      onTap: () => Navigator.pop(context)),
+                  child: QDialogSecondaryButton(
+                    '恢复默认',
+                    onTap: () => Navigator.pop(context),
+                  ),
                 ),
                 const SizedBox(width: kSpace3),
                 Expanded(
@@ -2160,10 +2459,14 @@ class _CoverPickerSheetState extends State<_CoverPickerSheet> {
               child: Container(
                 color: Colors.black54,
                 padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(c.label,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: kFontBadge)),
+                child: Text(
+                  c.label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: kFontBadge,
+                  ),
+                ),
               ),
             ),
             if (on)

@@ -132,6 +132,43 @@ Future<void> deleteLocalMedia(String ref) async {
   } catch (_) {}
 }
 
+Future<List<Map<String, dynamic>>> listLocalMediaFiles() async {
+  if (!available) return const [];
+  try {
+    final res = await _call('listMediaFiles');
+    final files = res['files'];
+    if (files is! List) return const [];
+    return files.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  } catch (_) { return const []; }
+}
+
+Future<Map<String, dynamic>> startLanHost() async {
+  if (!available) return {'running': false, 'error': '本地桥不可用'};
+  try {
+    return await _call('lanHostStart');
+  } catch (e) {
+    return {'running': false, 'error': e.toString()};
+  }
+}
+
+Future<Map<String, dynamic>> stopLanHost() async {
+  if (!available) return {'running': false};
+  try {
+    return await _call('lanHostStop');
+  } catch (e) {
+    return {'running': false, 'error': e.toString()};
+  }
+}
+
+Future<Map<String, dynamic>> lanHostStatus() async {
+  if (!available) return {'running': false};
+  try {
+    return await _call('lanHostStatus');
+  } catch (e) {
+    return {'running': false, 'error': e.toString()};
+  }
+}
+
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async {
   if (!available) return null;
   try {
@@ -152,6 +189,7 @@ Future<Map<String, dynamic>> httpRequest({
   required Map<String, String> headers,
   required String body,
   int timeoutMs = 60000,
+  String? requestId,
 }) async {
   if (!available) return {'error': '本地桥不可用'};
   try {
@@ -161,9 +199,19 @@ Future<Map<String, dynamic>> httpRequest({
       'headers': headers,
       'body': body,
       'timeoutMs': timeoutMs,
+      if (requestId != null) 'requestId': requestId,
     });
   } catch (e) {
     return {'error': e.toString().replaceFirst(RegExp(r'^.*?:\s*'), '')};
+  }
+}
+
+Future<void> cancelHttpRequest(String requestId) async {
+  if (!available) return;
+  try {
+    await _call('cancelHttpRequest', {'requestId': requestId});
+  } catch (_) {
+    // 请求可能已经结束；取消失败不影响页面恢复可操作状态。
   }
 }
 

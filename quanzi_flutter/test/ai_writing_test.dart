@@ -32,6 +32,31 @@ void main() {
     });
   });
 
+  group('AiCancelToken 停止生成', () {
+    test('取消只执行一次，复位后可重新注册', () {
+      final token = AiCancelToken();
+      var calls = 0;
+      token.registerCancel(() => calls++);
+      token.cancel();
+      token.cancel();
+      expect(token.isCancelled, isTrue);
+      expect(calls, 1);
+
+      token.reset();
+      token.registerCancel(() => calls++);
+      token.cancel();
+      expect(calls, 2);
+    });
+
+    test('取消发生在注册之前时立即执行中断', () {
+      final token = AiCancelToken();
+      token.cancel();
+      var stopped = false;
+      token.registerCancel(() => stopped = true);
+      expect(stopped, isTrue);
+    });
+  });
+
   group('AiConfig 客户端自配置', () {
     setUp(() => AiConfig.clear());
     tearDown(() => AiConfig.clear());

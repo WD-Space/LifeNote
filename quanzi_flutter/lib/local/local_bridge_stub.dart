@@ -24,6 +24,15 @@ Future<String> readOutboxJson() async => '';
 
 Future<void> deleteLocalMedia(String ref) async {}
 
+Future<List<Map<String, dynamic>>> listLocalMediaFiles() async => const [];
+
+Future<Map<String, dynamic>> startLanHost() async =>
+    {'running': false, 'error': '当前平台不支持局域网主机'};
+
+Future<Map<String, dynamic>> stopLanHost() async => {'running': false};
+
+Future<Map<String, dynamic>> lanHostStatus() async => {'running': false};
+
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async =>
     null;
 
@@ -33,8 +42,11 @@ Future<Map<String, dynamic>> httpRequest({
   required Map<String, String> headers,
   required String body,
   int timeoutMs = 60000,
+  String? requestId,
 }) async =>
     {'error': '当前平台不支持原生 HTTP 桥'};
+
+Future<void> cancelHttpRequest(String requestId) async {}
 
 Future<bool> netOnline() async => true;
 

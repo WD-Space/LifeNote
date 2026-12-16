@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'bridge/bridge.dart';
 import 'cloud_auth.dart';
+import 'local/local_bridge.dart';
 import 'cloud_data.dart';
 import 'kv.dart';
 
@@ -42,7 +43,7 @@ class AppState extends ChangeNotifier {
   /// 是否具备写操作权限（云端登录或本地演示登录）。
   bool get authed => loggedIn || demoMode;
 
-  /// 需要登录才能进入的页面。
+  /// 需要登录才能进入的页面（云社交/管理页）。
   static const Set<String> authPages = {
     'message',
     'profile',
@@ -52,6 +53,17 @@ class AppState extends ChangeNotifier {
     'admin',
     'notify',
     'chat',
+    'editProfile',
+    'accountSecurity',
+  };
+
+  /// 本机壳里这些属于「本机空间」操作：离线、未登录也能用。
+  /// 只有点赞/评论/关注/私信/广场发布等云社交动作才需要登录。
+  static const Set<String> _localPages = {
+    'profile',
+    'publish',
+    'settings',
+    'aiSettings',
     'editProfile',
     'accountSecurity',
   };
@@ -756,6 +768,10 @@ class AppState extends ChangeNotifier {
   /// 写操作前的登录校验。返回 false 表示已被拦截（调用方直接 return）。
   bool requireAuth([String hint = '登录后即可使用该功能', String? target]) {
     if (authed) return true;
+    // 桌面壳/手机上操作本机空间不需要云账号；没有原生桥的浏览器才强制登录。
+    if (localBridgeAvailable && target != null && _localPages.contains(target)) {
+      return true;
+    }
     _blockForLogin(hint, target);
     return false;
   }
@@ -862,7 +878,7 @@ class AppState extends ChangeNotifier {
   }
 
   void push(String id, [dynamic args]) {
-    if (authPages.contains(id) && !requireAuth(_hintForTab(id))) return;
+    if (authPages.contains(id) && !requireAuth(_hintForTab(id), id)) return;
     _stack.add(PageState(id, args));
     notifyListeners();
   }

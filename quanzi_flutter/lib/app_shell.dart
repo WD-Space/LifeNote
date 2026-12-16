@@ -23,15 +23,22 @@ import 'screens/admin.dart';
 import 'screens/app_view.dart';
 import 'screens/legal.dart';
 import 'screens/site_blocked.dart';
+import 'screens/storage_cleanup.dart';
+import 'screens/lan_share.dart';
+import 'screens/lan_connect.dart';
 import 'site_guard.dart';
+import 'config.dart';
+import 'kv.dart';
 
 /// 根外壳：根据会话状态切换 登录 / 引导 / 主框架。
 class AppShell extends StatelessWidget {
   const AppShell({super.key});
 
   /// 同时监听会话与站点白名单（白名单在后台改完即时生效）。
-  static final Listenable _listeners =
-      Listenable.merge([appState, SiteGuard.instance]);
+  static final Listenable _listeners = Listenable.merge([
+    appState,
+    SiteGuard.instance,
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +107,12 @@ Widget _buildPage(PageState p) {
       return const EditProfile();
     case 'accountSecurity':
       return const AccountSecurity();
+    case 'storageCleanup':
+      return const StorageCleanupScreen();
+    case 'lanShare':
+      return const LanShareScreen();
+    case 'lanConnect':
+      return const LanConnectScreen();
     case 'appView':
       return AppView(p.args as dynamic);
     case 'legal':
@@ -113,6 +126,18 @@ Widget _buildPage(PageState p) {
 class HomeShell extends StatelessWidget {
   const HomeShell({super.key});
 
+  /// 桌面侧栏显隐：顶栏按钮切换，重启后保持上次选择。
+  static final ValueNotifier<bool> sidebarVisible =
+      ValueNotifier(kvGet('qz_sidebar_visible') != '0');
+  static final Listenable _listeners =
+      Listenable.merge([appState, sidebarVisible]);
+
+  static void _toggleSidebar() {
+    final next = !sidebarVisible.value;
+    sidebarVisible.value = next;
+    kvSet('qz_sidebar_visible', next ? '1' : '0');
+  }
+
   /// 主 Tab 常驻：切回时保留滚动位置与已加载数据，不再重新走骨架/网络。
   /// key 用于 PageStorage，滚动容器自身仍会另设 PageStorageKey。
   static const List<Widget> _tabPages = [
@@ -125,7 +150,7 @@ class HomeShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: appState,
+      listenable: _listeners,
       builder: (context, _) {
         final current = appState.current;
         final isRoot = AppState.tabs.contains(current.id);
@@ -141,19 +166,32 @@ class HomeShell extends StatelessWidget {
         if (showDesktop) {
           // 桌面宽屏：顶栏 + 左侧导航 + 内容区（对齐小红书网页版信息架构）。
           // 内容区限宽居中，避免瀑布流在大屏被拉伸成 5~6 列巨卡。
-          content = Column(
+          content = Material(
+            color: Colors.white,
+            child: Column(
             children: [
               _desktopTopBar(),
               Expanded(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _sideNav(context),
+                    ClipRect(
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeInOut,
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: sidebarVisible.value ? 224 : 0,
+                          child: _sideNav(context),
+                        ),
+                      ),
+                    ),
                     Expanded(child: Center(child: _constrained(page))),
                   ],
                 ),
               ),
             ],
+            ),
           );
         } else {
           content = Scaffold(
@@ -179,8 +217,9 @@ class HomeShell extends StatelessWidget {
                     opacity: anim,
                     child: SlideTransition(
                       position: Tween<Offset>(
-                              begin: const Offset(0, 0.35), end: Offset.zero)
-                          .animate(anim),
+                        begin: const Offset(0, 0.35),
+                        end: Offset.zero,
+                      ).animate(anim),
                       child: child,
                     ),
                   ),
@@ -191,24 +230,28 @@ class HomeShell extends StatelessWidget {
                             key: ValueKey(appState.toast),
                             constraints: const BoxConstraints(maxWidth: 330),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 11),
+                              horizontal: 16,
+                              vertical: 11,
+                            ),
                             decoration: BoxDecoration(
                               color: const Color(0xF0202020),
                               borderRadius: BorderRadius.circular(22),
                               boxShadow: const [
                                 BoxShadow(
-                                    color: Color(0x33000000),
-                                    blurRadius: 16,
-                                    offset: Offset(0, 6)),
+                                  color: Color(0x33000000),
+                                  blurRadius: 16,
+                                  offset: Offset(0, 6),
+                                ),
                               ],
                             ),
                             child: Text(
                               appState.toast!,
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13.5,
-                                  height: 1.4),
+                                color: Colors.white,
+                                fontSize: 13.5,
+                                height: 1.4,
+                              ),
                             ),
                           ),
                         ),
@@ -224,7 +267,8 @@ class HomeShell extends StatelessWidget {
   /// 页面转场：主 Tab 之间淡入，进入子页面右侧滑入、返回左侧滑出。
   /// 底部导航/侧栏在外层 Scaffold，不参与动画，切换时保持稳定。
   Widget _animatedPage(PageState p) {
-    final key = '${p.id}:${p.args is String ? p.args : (p.args?.hashCode ?? '')}';
+    final key =
+        '${p.id}:${p.args is String ? p.args : (p.args?.hashCode ?? '')}';
     return _PageTransition(
       pageKey: key,
       isRoot: AppState.tabs.contains(p.id),
@@ -234,22 +278,24 @@ class HomeShell extends StatelessWidget {
 
   Widget _rootTabs(String id) {
     final index = AppState.tabs.indexOf(id);
-    return IndexedStack(
-      index: index < 0 ? 0 : index,
-      children: _tabPages,
-    );
+    return IndexedStack(index: index < 0 ? 0 : index, children: _tabPages);
   }
 
   Widget _bottomNav() {
     // 对齐原型：首页 / 发现 / [中央发布圆钮] / 消息(红点) / 我
-    final items = [
-      ('feed', Icons.home_outlined, Icons.home, '首页'),
-      ('discover', Icons.explore_outlined, Icons.explore, '发现'),
-      ('message', Icons.chat_bubble_outline, Icons.chat_bubble, '消息'),
-      ('profile', Icons.person_outline, Icons.person, '我'),
-    ];
+    final items = cloudSocialEnabled
+        ? [
+            ('feed', Icons.home_outlined, Icons.home, '首页'),
+            ('discover', Icons.explore_outlined, Icons.explore, '发现'),
+            ('message', Icons.chat_bubble_outline, Icons.chat_bubble, '消息'),
+            ('profile', Icons.person_outline, Icons.person, '我'),
+          ]
+        : [
+            ('feed', Icons.home_outlined, Icons.home, '首页'),
+            ('profile', Icons.person_outline, Icons.person, '我'),
+          ];
     Widget slot(int index) {
-      if (index == 2) return _publishSlot();
+      if (index == (cloudSocialEnabled ? 2 : 1)) return _publishSlot();
       final it = items[index < 2 ? index : index - 1];
       final on = appState.current.id == it.$1;
       return Center(
@@ -269,14 +315,20 @@ class HomeShell extends StatelessWidget {
         border: Border(top: BorderSide(color: Color(0xFFF0F0F0))),
         boxShadow: [
           BoxShadow(
-              color: Color(0x0A000000), blurRadius: 12, offset: Offset(0, -4))
+            color: Color(0x0A000000),
+            blurRadius: 12,
+            offset: Offset(0, -4),
+          ),
         ],
       ),
       height: 60,
       child: SafeArea(
         top: false,
         child: Row(
-          children: List.generate(5, (i) => Expanded(child: slot(i))),
+          children: List.generate(
+            cloudSocialEnabled ? 5 : 3,
+            (i) => Expanded(child: slot(i)),
+          ),
         ),
       ),
     );
@@ -300,9 +352,10 @@ class HomeShell extends StatelessWidget {
             border: Border.all(color: Colors.white, width: 2.5),
             boxShadow: [
               BoxShadow(
-                  color: kBrand.withValues(alpha: 0.38),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5))
+                color: kBrand.withValues(alpha: 0.38),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
             ],
           ),
           child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
@@ -324,6 +377,30 @@ class HomeShell extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: kSpace6),
       child: Row(
         children: [
+          // 侧栏开关：和 PhotoOrganizer 一样放在内容区左上角，收起后内容区变宽。
+          Tooltip(
+            message: sidebarVisible.value ? '收起侧栏' : '展开侧栏',
+            child: QPressable(
+              onTap: _toggleSidebar,
+              child: Container(
+                width: 32,
+                height: 32,
+                margin: const EdgeInsets.only(right: kSpace2),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: sidebarVisible.value ? kBrandSoft : kField,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(
+                  sidebarVisible.value
+                      ? Icons.menu_open_rounded
+                      : Icons.menu_rounded,
+                  size: 18,
+                  color: sidebarVisible.value ? kBrand : kSub,
+                ),
+              ),
+            ),
+          ),
           // 品牌
           Row(
             children: [
@@ -334,16 +411,22 @@ class HomeShell extends StatelessWidget {
                   gradient: kBrandGradient,
                   borderRadius: BorderRadius.circular(9),
                 ),
-                child: const Icon(Icons.auto_awesome_rounded,
-                    color: Colors.white, size: 17),
+                child: const Icon(
+                  Icons.auto_awesome_rounded,
+                  color: Colors.white,
+                  size: 17,
+                ),
               ),
               const SizedBox(width: kSpace2),
-              const Text('生活笔记',
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: kBrandDeep,
-                      letterSpacing: 0.5)),
+              const Text(
+                '生活笔记',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: kBrandDeep,
+                  letterSpacing: 0.5,
+                ),
+              ),
             ],
           ),
           const SizedBox(width: kSpace8),
@@ -363,8 +446,10 @@ class HomeShell extends StatelessWidget {
                   children: [
                     Icon(Icons.search, size: 18, color: kSub),
                     SizedBox(width: kSpace2),
-                    Text('搜索笔记、用户、话题',
-                        style: TextStyle(fontSize: 13, color: kSub)),
+                    Text(
+                      '搜索笔记、用户、话题',
+                      style: TextStyle(fontSize: 13, color: kSub),
+                    ),
                   ],
                 ),
               ),
@@ -372,7 +457,14 @@ class HomeShell extends StatelessWidget {
           ),
           const Spacer(),
           QPressable(
-            onTap: () => appState.push('publish'),
+            onTap: () {
+              // 已在发布页时不要再压一层：否则用户选好的图片会被清空。
+              if (appState.current.id == 'publish') {
+                appState.showToast('已经在发布页了');
+                return;
+              }
+              appState.push('publish');
+            },
             child: Container(
               height: 38,
               padding: const EdgeInsets.symmetric(horizontal: kSpace5),
@@ -384,11 +476,14 @@ class HomeShell extends StatelessWidget {
                 children: [
                   Icon(Icons.add_rounded, color: Colors.white, size: 18),
                   SizedBox(width: 6),
-                  Text('发布笔记',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600)),
+                  Text(
+                    '发布笔记',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -403,7 +498,9 @@ class HomeShell extends StatelessWidget {
                 child: Text(
                   name.isEmpty ? '我' : name.substring(0, 1),
                   style: const TextStyle(
-                      color: kBrandDeep, fontWeight: FontWeight.bold),
+                    color: kBrandDeep,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             )
@@ -418,11 +515,14 @@ class HomeShell extends StatelessWidget {
                   borderRadius: BorderRadius.circular(18),
                 ),
                 alignment: Alignment.center,
-                child: const Text('登录',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600)),
+                child: const Text(
+                  '登录',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
         ],
@@ -453,8 +553,10 @@ class HomeShell extends StatelessWidget {
           const Spacer(),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Text('找到同频的人，分享生活与小应用',
-                style: TextStyle(fontSize: 11, color: kSub, height: 1.6)),
+            child: Text(
+              '找到同频的人，分享生活与小应用',
+              style: TextStyle(fontSize: 11, color: kSub, height: 1.6),
+            ),
           ),
           Wrap(
             spacing: 10,
@@ -480,17 +582,18 @@ class HomeShell extends StatelessWidget {
           appState.push('legal', key);
         }
       },
-      child: Text(label,
-          style: const TextStyle(fontSize: 11, color: kSub)),
+      child: Text(label, style: const TextStyle(fontSize: 11, color: kSub)),
     );
   }
 
   List<Widget> _navColumn() {
     final items = [
       ('feed', Icons.home_outlined, Icons.home, '首页'),
-      ('discover', Icons.explore_outlined, Icons.explore, '发现'),
-      ('message', Icons.chat_bubble_outline, Icons.chat_bubble, '消息'),
       ('profile', Icons.person_outline, Icons.person, '我'),
+      if (cloudSocialEnabled)
+        ('discover', Icons.explore_outlined, Icons.explore, '发现'),
+      if (cloudSocialEnabled)
+        ('message', Icons.chat_bubble_outline, Icons.chat_bubble, '消息'),
     ];
     return items.map((it) {
       final on = appState.current.id == it.$1;
@@ -516,13 +619,14 @@ class _NavItem extends StatelessWidget {
   final bool selected;
   final int badge;
   final bool vertical;
-  const _NavItem(
-      {required this.id,
-      required this.icon,
-      required this.label,
-      required this.selected,
-      this.badge = 0,
-      this.vertical = false});
+  const _NavItem({
+    required this.id,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    this.badge = 0,
+    this.vertical = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -543,11 +647,15 @@ class _NavItem extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                  color: kBrand2, borderRadius: BorderRadius.circular(8)),
+                color: kBrand2,
+                borderRadius: BorderRadius.circular(8),
+              ),
               constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-              child: Text('$badge',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 10)),
+              child: Text(
+                '$badge',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 10),
+              ),
             ),
           ),
       ],
@@ -570,20 +678,25 @@ class _NavItem extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
-            color: selected ? kBrand.withValues(alpha: 0.08) : Colors.transparent,
+            color: selected
+                ? kBrand.withValues(alpha: 0.08)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
               iconW,
               const SizedBox(width: 12),
-              Text(label,
-                  style: TextStyle(
-                      color: color,
-                      fontSize: 16,
-                      height: 1.2,
-                      decoration: TextDecoration.none,
-                      fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 16,
+                  height: 1.2,
+                  decoration: TextDecoration.none,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
             ],
           ),
         ),
@@ -596,12 +709,14 @@ class _NavItem extends StatelessWidget {
         children: [
           iconW,
           const SizedBox(height: kSpace1),
-          Text(label,
-              style: TextStyle(
-                  color: color,
-                  fontSize: kFontXs,
-                  fontWeight:
-                      selected ? FontWeight.w700 : FontWeight.w500)),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: kFontXs,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
         ],
       ),
     );
@@ -619,7 +734,8 @@ class _TabFade extends StatefulWidget {
   State<_TabFade> createState() => _TabFadeState();
 }
 
-class _TabFadeState extends State<_TabFade> with SingleTickerProviderStateMixin {
+class _TabFadeState extends State<_TabFade>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: kDurFast,
@@ -707,10 +823,7 @@ class _PageTransitionState extends State<_PageTransition> {
       switchOutCurve: Curves.easeInCubic,
       layoutBuilder: (currentChild, previousChildren) => Stack(
         fit: StackFit.expand,
-        children: [
-          ...previousChildren,
-          ?currentChild,
-        ],
+        children: [...previousChildren, ?currentChild],
       ),
       transitionBuilder: (child, anim) {
         final curved = CurvedAnimation(
@@ -732,10 +845,7 @@ class _PageTransitionState extends State<_PageTransition> {
           ),
         );
       },
-      child: KeyedSubtree(
-        key: ValueKey(widget.pageKey),
-        child: widget.child,
-      ),
+      child: KeyedSubtree(key: ValueKey(widget.pageKey), child: widget.child),
     );
   }
 }
@@ -766,8 +876,11 @@ class QBootSplash extends StatelessWidget {
                   ),
                 ],
               ),
-              child: const Icon(Icons.favorite_rounded,
-                  color: Colors.white, size: 36),
+              child: const Icon(
+                Icons.favorite_rounded,
+                color: Colors.white,
+                size: 36,
+              ),
             ),
             const SizedBox(height: kSpace5),
             const Text(
@@ -788,8 +901,7 @@ class QBootSplash extends StatelessWidget {
             const SizedBox(
               width: 22,
               height: 22,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2.2, color: kBrand),
+              child: CircularProgressIndicator(strokeWidth: 2.2, color: kBrand),
             ),
           ],
         ),
