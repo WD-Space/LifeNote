@@ -23,4 +23,13 @@ void main() {
     expect(long, greaterThan(short));
     expect(pending, greaterThan(short));
   });
+
+  test('空 id 的损坏笔记不会让估高抛 RangeError', () {
+    final bad = Note.fromJson({
+      'id': '',
+      'author_id': 'u',
+      'title': '历史坏数据',
+    });
+    expect(() => NoteCard.estimateHeight(bad), returnsNormally);
+  });
 }

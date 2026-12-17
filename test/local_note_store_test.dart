@@ -73,7 +73,12 @@ void main() {
         return true;
       },
     );
-    store.add(mockNote('l_1'));
+    final note = mockNote('l_1')
+      ..archived = true
+      ..pendingLan = true
+      ..audioRef = 'a1b2c3d4e5f6.mp3'
+      ..audioName = '背景音乐.mp3';
+    store.add(note);
     await store.flush();
 
     final store2 = LocalNoteStore(
@@ -83,6 +88,10 @@ void main() {
     await store2.load();
     expect(store2.notes.length, 1);
     expect(store2.byId('l_1')?.title, '周末的湖边');
+    expect(store2.byId('l_1')?.archived, isTrue);
+    expect(store2.byId('l_1')?.pendingLan, isTrue);
+    expect(store2.byId('l_1')?.audioRef, 'a1b2c3d4e5f6.mp3');
+    expect(store2.byId('l_1')?.audioName, '背景音乐.mp3');
   });
 
   test('损坏的落盘内容不崩溃，回退空库', () async {

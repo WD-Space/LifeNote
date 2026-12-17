@@ -150,7 +150,10 @@ void _rewriteMediaRefs(dynamic value, Map<String, String> refs) {
     for (final key in value.keys.toList()) {
       final current = value[key];
       if (current is String &&
-          (key == 'ref' || key == 'coverRef' || key == 'mediaRef')) {
+          (key == 'ref' ||
+              key == 'coverRef' ||
+              key == 'mediaRef' ||
+              key == 'audioRef')) {
         value[key] = refs[current] ?? current;
       } else {
         _rewriteMediaRefs(current, refs);

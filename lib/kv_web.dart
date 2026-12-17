@@ -13,6 +13,7 @@ extension type _Storage._(JSObject _) implements JSObject {
 @JS('localStorage')
 external _Storage get _ls;
 
+Future<void> initializeKv() async {}
 String? kvGet(String key) => _ls.getItem(key)?.toDart;
 void kvSet(String key, String value) => _ls.setItem(key, value);
 void kvRemove(String key) => _ls.removeItem(key);

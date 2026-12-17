@@ -1,24 +1,5 @@
-/// 强类型模型层：字段与 Rust 内核经 JSON 传递的契约一一对应。
-/// Rust 侧用 serde 默认（snake_case）序列化，故 fromJson 使用相同的键名。
+/// 本机内容展示模型：Note / 附件以及通用工具方法。
 library;
-
-class User {
-  final String id;
-  final String name;
-  final String avatar;
-  final String grad;
-  final String? desc;
-  final int followers;
-  final bool realname;
-  User.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      name = j['name'],
-      avatar = j['avatar'],
-      grad = j['grad'] ?? '',
-      desc = j['desc'],
-      followers = j['followers'] ?? 0,
-      realname = j['realname'] ?? false;
-}
 
 /// 频道消息里的文件/链接附件。
 /// `ref` 用于本机或家庭空间媒体，`url` 用于外部链接；两者不再混用。
@@ -111,6 +92,9 @@ class Note {
 
   /// 独立文件/链接附件；旧数据为空列表。
   final List<NoteAttachment> attachments;
+
+  /// 是否带背景音乐（仅作为卡片展示标识，不自动播放）。
+  final bool hasAudio;
   Note.fromJson(Map<String, dynamic> j)
     : id = j['id'],
       authorId = j['author_id'],
@@ -139,7 +123,8 @@ class Note {
       attachments = (j['attachments'] as List? ?? const [])
           .whereType<Map>()
           .map((e) => NoteAttachment.fromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false);
+          .toList(growable: false),
+      hasAudio = j['has_audio'] == true;
   static DateTime? _parseCreated(Object? v) {
     if (v == null) return null;
     if (v is DateTime) return v;
@@ -206,189 +191,6 @@ class Note {
     }
     return h;
   }
-}
-
-class Comment {
-  final String uid;
-  final String name;
-  final String text;
-  final String time;
-  Comment.fromJson(Map<String, dynamic> j)
-    : uid = j['uid'],
-      name = j['name'],
-      text = j['text'],
-      time = j['time'];
-}
-
-class Conversation {
-  final String id;
-  final String uid;
-  final String name;
-  final String last;
-  final String time;
-  final int unread;
-  final String grad;
-  Conversation.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      uid = j['uid'],
-      name = j['name'],
-      last = j['last'],
-      time = j['time'],
-      unread = j['unread'] ?? 0,
-      grad = j['grad'] ?? '';
-}
-
-class Message {
-  final String from; // "Me" | "Them"
-  final String text;
-  Message.fromJson(Map<String, dynamic> j) : from = j['from'], text = j['text'];
-  bool get isMe => from == 'Me';
-}
-
-class NotificationItem {
-  final String type;
-  final String uid;
-  final String text;
-  final String time;
-  NotificationItem.fromJson(Map<String, dynamic> j)
-    : type = j['type'],
-      uid = j['uid'],
-      text = j['text'],
-      time = j['time'];
-}
-
-class Topic {
-  final String id;
-  final String name;
-  final String emoji;
-  final int participants;
-  final String grad;
-  Topic.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      name = j['name'],
-      emoji = j['emoji'] ?? '🏷️',
-      participants = j['participants'] ?? 0,
-      grad = j['grad'] ?? '';
-}
-
-class Interest {
-  final String id;
-  final String name;
-  final String icon;
-  Interest.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      name = j['name'],
-      icon = j['icon'] ?? 'fa-circle';
-}
-
-class Achievement {
-  final String id;
-  final String name;
-  final String icon;
-  final String sub;
-  final bool unlocked;
-  Achievement.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      name = j['name'],
-      icon = j['icon'] ?? 'fa-award',
-      sub = j['sub'] ?? '',
-      unlocked = j['unlocked'] ?? false;
-}
-
-class Profile {
-  final int likes;
-  final int followers;
-  final int following;
-  final int notes;
-  const Profile({
-    this.likes = 0,
-    this.followers = 0,
-    this.following = 0,
-    this.notes = 0,
-  });
-  Profile.fromJson(Map<String, dynamic> j)
-    : likes = j['likes'] ?? 0,
-      followers = j['followers'] ?? 0,
-      following = j['following'] ?? 0,
-      notes = j['notes'] ?? 0;
-}
-
-class EventItem {
-  final String id;
-  final String title;
-  final String initiatorId;
-  final String emoji;
-  final String time;
-  final String deadline;
-  final String location;
-  final String district;
-  final int maxSlots;
-  final int joined;
-  final String desc;
-  final String status; // open | full | ended
-  final List<String> tags;
-  final String grad;
-  EventItem.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      title = j['title'],
-      initiatorId = j['initiator_id'],
-      emoji = j['emoji'] ?? '📌',
-      time = j['time'],
-      deadline = j['deadline'],
-      location = j['location'],
-      district = j['district'] ?? '',
-      maxSlots = j['max_slots'] ?? 0,
-      joined = j['joined'] ?? 0,
-      desc = j['desc'] ?? '',
-      status = j['status'] ?? 'open',
-      tags = List<String>.from(j['tags'] ?? []),
-      grad = j['grad'] ?? '';
-  bool get isFull => status == 'full';
-  bool get isEnded => status == 'ended';
-  double get ratio => maxSlots == 0 ? 0 : joined / maxSlots;
-}
-
-class Buddy {
-  final String id;
-  final String title;
-  final String initiatorId;
-  final String time;
-  final String location;
-  final String distance;
-  final int joined;
-  final int max;
-  final List<String> tags;
-  Buddy.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      title = j['title'],
-      initiatorId = j['initiator_id'],
-      time = j['time'],
-      location = j['location'],
-      distance = j['distance'],
-      joined = j['joined'] ?? 0,
-      max = j['max'] ?? 0,
-      tags = List<String>.from(j['tags'] ?? []);
-  bool get isFull => joined >= max;
-}
-
-class NearbyUser {
-  final String id;
-  final String name;
-  final String avatar;
-  final String grad;
-  final String distance;
-  final List<String> tags;
-  final bool realname;
-  final bool followed;
-  NearbyUser.fromJson(Map<String, dynamic> j)
-    : id = j['id'],
-      name = j['name'],
-      avatar = j['avatar'],
-      grad = j['grad'] ?? '',
-      distance = j['distance'],
-      tags = List<String>.from(j['tags'] ?? []),
-      realname = j['realname'] ?? false,
-      followed = j['followed'] ?? false;
 }
 
 /// 渐变字符串（CSS linear-gradient）里取第一个 hex 颜色，用于头像底色。

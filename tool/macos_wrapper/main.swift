@@ -154,6 +154,11 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         case "webm": return "video/webm"
         case "mov": return "video/quicktime"
         case "m4v": return "video/x-m4v"
+        case "mp3": return "audio/mpeg"
+        case "m4a": return "audio/mp4"
+        case "aac": return "audio/aac"
+        case "wav": return "audio/wav"
+        case "ogg": return "audio/ogg"
         case "woff": return "font/woff"
         case "woff2": return "font/woff2"
         case "ttf": return "font/ttf"
@@ -173,9 +178,9 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
     static let notesFile = FileManager.default.urls(
         for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Quanzi/notes.json")
-    static let outboxFile = FileManager.default.urls(
+    static let draftFile = FileManager.default.urls(
         for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Quanzi/outbox.json")
+        .appendingPathComponent("Quanzi/draft.json")
     static let libraryDB = FileManager.default.urls(
         for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Quanzi/library.sqlite")
@@ -223,10 +228,15 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             deliver(id: id, result: saveNotes(payload))
         case "readNotes":
             deliver(id: id, result: readNotes())
-        case "saveOutbox":
-            deliver(id: id, result: saveJSON(Self.outboxFile, payload))
-        case "readOutbox":
-            deliver(id: id, result: readJSON(Self.outboxFile))
+        case "saveDraft":
+            deliver(id: id, result: saveJSON(Self.draftFile, payload))
+        case "readDraft":
+            deliver(id: id, result: readJSON(Self.draftFile))
+        case "deleteDraft":
+            try? FileManager.default.removeItem(at: Self.draftFile)
+            deliver(id: id, result: ["ok": true])
+        case "pickAudioLocal":
+            pickAudioLocal(id: id)
         case "deleteMedia":
             deliver(id: id, result: deleteMedia(payload))
         case "listMediaFiles":
@@ -287,6 +297,63 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             }
             self.deliver(id: id, result: ["items": items])
         }
+    }
+
+    private func pickAudioLocal(id: String) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.audio]
+        panel.message = "选择要作为背景音乐导入的音频"
+        guard let window = webView?.window else {
+            deliverError(id: id, message: "窗口未就绪")
+            return
+        }
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard let self, resp == .OK, let url = panel.url else {
+                self?.deliver(id: id, result: ["items": []])
+                return
+            }
+            if let item = Self.importAudio(url: url) {
+                self.deliver(id: id, result: ["items": [item]])
+            } else {
+                self.deliverError(id: id, message: "音频导入失败")
+            }
+        }
+    }
+
+    static func importAudio(url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let ext = url.pathExtension.lowercased()
+        let digest = SHA256.hash(data: data)
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        let ref = "\(hex).\(ext.isEmpty ? "mp3" : ext)"
+        let dest = mediaDir.appendingPathComponent(ref)
+        if !FileManager.default.fileExists(atPath: dest.path) {
+            do {
+                try FileManager.default.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+                try data.write(to: dest, options: .atomic)
+            } catch {
+                return nil
+            }
+        }
+        let ct: String
+        switch ext {
+        case "m4a", "aac": ct = "audio/mp4"
+        case "wav": ct = "audio/wav"
+        case "ogg": ct = "audio/ogg"
+        default: ct = "audio/mpeg"
+        }
+        return [
+            "ref": ref,
+            "name": url.lastPathComponent,
+            "contentType": ct,
+            "sizeBytes": data.count,
+            "isVideo": false,
+            "w": 0,
+            "h": 0,
+        ]
     }
 
     /// 拷贝文件进本地媒体目录：内容 hash 命名（天然去重），返回元信息。
@@ -1232,7 +1299,8 @@ final class LocalHostServer {
         let ext = (name as NSString).pathExtension.lowercased()
         guard expected > 0, expected <= Self.maxRequestBodyBytes,
               (try? temp.resourceValues(forKeys: [.fileSizeKey]).fileSize) == expected,
-              ["jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "m4v"].contains(ext),
+              ["jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "m4v",
+               "mp3", "m4a", "aac", "wav", "ogg"].contains(ext),
               Self.matchesMediaSignature(temp, ext: ext) else {
             return jsonResponse(["error": "媒体为空、格式无效或大小不符"], status: 415)
         }
@@ -1273,8 +1341,17 @@ final class LocalHostServer {
                 && String(data: bytes[8..<12], encoding: .ascii) == "WEBP"
         case "heic":
             return bytes.count >= 12 && String(data: bytes[4..<8], encoding: .ascii) == "ftyp"
-        case "mp4", "mov", "m4v":
+        case "mp4", "mov", "m4v", "m4a":
             return bytes.count >= 12 && String(data: bytes[4..<8], encoding: .ascii) == "ftyp"
+        case "mp3":
+            return bytes.starts(with: [0x49, 0x44, 0x33]) || (bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0)
+        case "aac":
+            return bytes[0] == 0xFF && (bytes[1] & 0xF0) == 0xF0
+        case "wav":
+            return bytes.count >= 12 && String(data: bytes[0..<4], encoding: .ascii) == "RIFF"
+                && String(data: bytes[8..<12], encoding: .ascii) == "WAVE"
+        case "ogg":
+            return bytes.starts(with: [0x4F, 0x67, 0x67, 0x53])
         default:
             return false
         }
@@ -1338,7 +1415,8 @@ final class LocalHostServer {
                 return jsonResponse(["error": "媒体为空或超过 16 MB"], status: 413)
             }
             let ext = (uploadName as NSString).pathExtension.lowercased()
-            let allowed = ["jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "m4v"]
+            let allowed = ["jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "m4v",
+                           "mp3", "m4a", "aac", "wav", "ogg"]
             guard allowed.contains(ext) else {
                 return jsonResponse(["error": "不支持的媒体格式"], status: 415)
             }
@@ -1390,7 +1468,7 @@ final class LocalHostServer {
             }
             var note: [String: Any] = [
                 "id": "l_\(UUID().uuidString.lowercased())",
-                "kind": ["link", "video", "image_text"].contains(payload["kind"] as? String ?? "")
+                "kind": ["link", "video", "image_text", "article", "thought"].contains(payload["kind"] as? String ?? "")
                     ? (payload["kind"] as? String ?? "thought") : "thought",
                 "title": title,
                 "content": content,
@@ -1410,6 +1488,11 @@ final class LocalHostServer {
             ]
             if let channelID = payload["channelId"] as? String, !channelID.isEmpty {
                 note["channelId"] = channelID
+            }
+            if let audio = payload["audioRef"] as? String, Self.isValidRef(audio),
+               FileManager.default.fileExists(atPath: mediaDir.appendingPathComponent(audio).path) {
+                note["audioRef"] = audio
+                note["audioName"] = payload["audioName"] as? String ?? "背景音乐"
             }
             if !submittedURL.isEmpty { note["url"] = submittedURL }
             var notes = root["notes"] as? [[String: Any]] ?? []

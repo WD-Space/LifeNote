@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>生活笔记需要读取你选择的照片和视频，保存到本机空间或家庭空间。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>生活笔记需要相机权限，用于直接拍摄照片和视频。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>生活笔记需要麦克风权限，用于录制视频。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>生活笔记需要搜索同一 Wi-Fi 下的家庭空间主机。</string>
 	<key>NSBonjourServices</key>

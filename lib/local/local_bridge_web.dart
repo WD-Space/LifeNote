@@ -18,6 +18,9 @@ extension type _Bridge._(JSObject _) implements JSObject {
 }
 
 bool get available => _qb != null;
+bool get lanHostAvailable => _qb != null;
+
+Future<void> initializeLocalBridge() async {}
 
 Future<Map<String, dynamic>> _call(String method,
     [Map<String, dynamic> payload = const {}]) async {
@@ -36,6 +39,21 @@ Future<List<LocalMediaRef>> pickMediaLocal(
       'videoOnly': videoOnly,
       'maxCount': maxCount,
     });
+    final items = res['items'];
+    if (items is! List) return const [];
+    return items
+        .map((e) => LocalMediaRef.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  } catch (_) {
+    return const [];
+  }
+}
+
+Future<String?> localMediaPath(String ref) async => null;
+Future<List<LocalMediaRef>> pickAudioLocal() async {
+  if (!available) return const [];
+  try {
+    final res = await _call('pickAudioLocal');
     final items = res['items'];
     if (items is! List) return const [];
     return items
@@ -105,24 +123,31 @@ Future<String> readNotesJson() async {
   }
 }
 
-Future<bool> saveOutboxJson(String json) async {
+Future<bool> saveDraftJson(String json) async {
   if (!available) return false;
   try {
-    final res = await _call('saveOutbox', {'json': json});
-    return res['error'] == null;
+    final res = await _call('saveDraft', {'json': json});
+    return res['ok'] == true;
   } catch (_) {
     return false;
   }
 }
 
-Future<String> readOutboxJson() async {
+Future<String> readDraftJson() async {
   if (!available) return '';
   try {
-    final res = await _call('readOutbox');
+    final res = await _call('readDraft');
     return (res['json'] ?? '') as String;
   } catch (_) {
     return '';
   }
+}
+
+Future<void> deleteDraftJson() async {
+  if (!available) return;
+  try {
+    await _call('deleteDraft');
+  } catch (_) {}
 }
 
 Future<void> deleteLocalMedia(String ref) async {

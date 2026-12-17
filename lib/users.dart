@@ -1,48 +1,22 @@
-/// 用户信息查找助手：从桥接层拉一次用户表并缓存，
-/// 供卡片/详情等处把 authorId 解析成昵称与头像字符（与原型的展示一致）。
+/// 本地用户展示兜底：本机内容直接使用发布时写入的作者名，缺省时退回作者 id。
 library;
 
-import 'dart:convert';
-
-import 'bridge/bridge.dart';
 import 'models.dart';
 
-Map<String, User>? _cache;
-
-Map<String, User> _users() {
-  if (_cache == null) {
-    try {
-      final list = (jsonDecode(bridge.users()) as List)
-          .map((e) => User.fromJson(e))
-          .toList();
-      _cache = {for (final u in list) u.id: u};
-    } catch (_) {
-      _cache = {};
-    }
-  }
-  return _cache!;
-}
-
-/// 昵称：u_lin → 林小满；u_me → 我；未知则原样返回。
+/// 昵称：本地身份为「我」，缺省则回退作者 id。
 String userName(String id) {
-  final u = _users()[id];
-  if (u != null) return u.name;
+  if (id.isEmpty) return '我';
   return id == 'u_me' ? '我' : id;
 }
 
-/// 头像字符：取用户头像字（满/白/野…），未知则取昵称首字。
+/// 头像字符：取昵称首字。
 String userAvatar(String id) {
-  final u = _users()[id];
-  if (u != null && u.avatar.isNotEmpty) return u.avatar;
   final n = userName(id);
   return n.isEmpty ? '?' : n.substring(0, 1);
 }
 
-/// 用户渐变（头像底色），未知则回退到品牌橙。
-String userGrad(String id) {
-  final u = _users()[id];
-  return u?.grad ?? 'linear-gradient(135deg,#FF9A56,#FF6B35)';
-}
+/// 头像渐变兜底。
+String userGrad(String id) => 'linear-gradient(135deg,#FF9A56,#FF6B35)';
 
 /// —— 云端帖子作者展示（云端昵称优先，mock 兜底）——
 String authorNameOf(Note n) => (n.authorName != null && n.authorName!.isNotEmpty)

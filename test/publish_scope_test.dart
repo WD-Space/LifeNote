@@ -15,7 +15,7 @@ void main() {
     expect(find.text('仅本机'), findsNothing);
     expect(find.text('发布到广场'), findsNothing);
     // 媒体入口与 AI 入口仍在
-    expect(find.text('上传图片，或写文字生成图片'), findsOneWidget);
+    expect(find.text('上传图片 / 视频，或写文字生成图片'), findsOneWidget);
     expect(find.text('智能标题'), findsOneWidget);
     expect(find.text('AI 帮写'), findsOneWidget);
     expect(find.text('AI 美化'), findsOneWidget);
@@ -27,7 +27,8 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Publish()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('文字配图'));
+    await tester.ensureVisible(find.text('文字成图'));
+    await tester.tap(find.text('文字成图'));
     await tester.pumpAndSettle();
     // toast 渲染在 AppShell，这里直接断言状态
     expect(appState.toast, '先写点文字，再生成图片卡片');

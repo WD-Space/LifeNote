@@ -14,6 +14,10 @@ void main() {
   tearDown(() => AiConfig.clear());
 
   testWidgets('AI 能力页展示自有模型配置入口', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const MaterialApp(home: AiSettings()));
     await tester.pumpAndSettle();
 
@@ -28,8 +32,6 @@ void main() {
     expect(find.text('DeepSeek'), findsOneWidget);
     expect(find.text('本地模型'), findsOneWidget);
     expect(find.textContaining('云服务'), findsNothing);
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
-    await tester.pumpAndSettle();
     expect(find.text('保存配置'), findsOneWidget);
   });
 

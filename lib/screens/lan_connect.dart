@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:mime/mime.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app_state.dart';
 import '../kv.dart';
 import '../lan/lan_client.dart';
+import '../screens/publish.dart' show PublishScope;
 import '../lan/lan_discovery.dart';
 import '../lan/lan_media_cache.dart';
+import '../lan/lan_outbox.dart';
+import '../lan/lan_session.dart';
 import '../theme.dart';
+import '../widgets/audio_bar.dart';
 import '../widgets/lan_video_preview.dart';
 
 class LanConnectScreen extends StatefulWidget {
@@ -20,19 +23,12 @@ class LanConnectScreen extends StatefulWidget {
 
 class _LanConnectScreenState extends State<LanConnectScreen> {
   static const _urlKey = 'qz_lan_host_url';
+  final LanSession _session = LanSession.instance;
 
   late final TextEditingController _url;
   late final TextEditingController _token;
-  late final TextEditingController _publishTitle;
-  late final TextEditingController _publishBody;
-  late final TextEditingController _publishUrl;
   bool _loading = false;
   bool _discovering = false;
-  bool _publishing = false;
-  double? _uploadProgress;
-  int _uploadIndex = 0;
-  void Function()? _cancelUpload;
-  List<XFile> _publishMedia = [];
   String? _error;
   Map<String, dynamic>? _space;
   List<Map<String, dynamic>> _allNotes = const [];
@@ -46,35 +42,60 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
   final Set<String> _cacheChecked = {};
   final Set<String> _cacheBusy = {};
 
-  void _cancelCurrentUpload() {
-    _cancelUpload?.call();
-    if (!mounted) return;
-    setState(() {
-      _cancelUpload = null;
-      _uploadProgress = null;
-      _publishing = false;
-    });
-    _showMessage('上传已取消');
-  }
-
   @override
   void initState() {
     super.initState();
     _url = TextEditingController(text: kvGet(_urlKey) ?? '');
-    // 令牌只保存在当前页面内存，避免落到浏览器 localStorage 或备份文件。
+    // 令牌只保存在会话内存，避免落到浏览器 localStorage 或备份文件。
     _token = TextEditingController();
-    _publishTitle = TextEditingController();
-    _publishBody = TextEditingController();
-    _publishUrl = TextEditingController();
+    _session.addListener(_onSessionChanged);
+    if (_session.connected) {
+      _applySession();
+    }
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    if (!_session.connected) {
+      setState(() {
+        _space = null;
+        _allNotes = const [];
+        _notes = const [];
+        _channels = const [];
+        _selectedChannelId = null;
+        _hostBase = '';
+        _hostToken = '';
+        _cachedBytes.clear();
+        _cachedPaths.clear();
+        _cacheChecked.clear();
+        _cacheBusy.clear();
+      });
+      return;
+    }
+    _applySession();
+  }
+
+  void _applySession() {
+    setState(() {
+      _space = {'name': _session.spaceName, 'postCount': _session.notes.length};
+      _allNotes = _session.notes;
+      _notes = _selectedChannelId == null
+          ? _session.notes
+          : _session.notes
+                .where((n) => n['channelId']?.toString() == _selectedChannelId)
+                .toList();
+      _channels = _session.channels;
+      _hostBase = _session.baseUrl;
+      _hostToken = _session.token;
+    });
+    submitPendingLanNotes();
   }
 
   @override
   void dispose() {
+    _session.removeListener(_onSessionChanged);
     _url.dispose();
     _token.dispose();
-    _publishTitle.dispose();
-    _publishBody.dispose();
-    _publishUrl.dispose();
     super.dispose();
   }
 
@@ -123,9 +144,16 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     kvSet(_urlKey, base);
+    LanSession.instance.connect(
+      baseUrl: base,
+      token: token,
+      spaceName: (health['name'] ?? '家庭空间').toString(),
+      channels: channels,
+      notes: notes,
+    );
     setState(() {
       _loading = false;
-      _space = {'name': '家庭空间', 'postCount': notes.length};
+      _space = {'name': LanSession.instance.spaceName, 'postCount': notes.length};
       _allNotes = notes;
       _notes = notes;
       _channels = channels;
@@ -219,6 +247,17 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
                     label: Text(_loading ? '连接中…' : '连接并读取内容'),
                   ),
                 ),
+                if (_session.connected) ...[
+                  const SizedBox(height: kSpace2),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _disconnect,
+                      icon: const Icon(Icons.link_off_rounded, size: 16),
+                      label: const Text('断开家庭空间'),
+                    ),
+                  ),
+                ],
                 if (_error != null) ...[
                   const SizedBox(height: kSpace3),
                   Text(
@@ -285,7 +324,35 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
             ),
             const SizedBox(height: kSpace3),
             if (_hostBase.isNotEmpty) ...[
-              _publishComposer(),
+              QCard(
+                padding: const EdgeInsets.all(kSpace4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '发布到家庭空间',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: kFontMd),
+                    ),
+                    const SizedBox(height: kSpace2),
+                    const Text(
+                      '使用同一个发布页，可选本机或家庭空间；媒体经局域网直传主机，不经过云端。',
+                      style: TextStyle(color: kSub, fontSize: kFontXs, height: 1.5),
+                    ),
+                    const SizedBox(height: kSpace3),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () => appState.push(
+                          'publish',
+                          PublishScope('lan', _selectedChannelId),
+                        ),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('打开发布页'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: kSpace3),
             ],
             if (_notes.isEmpty)
@@ -301,6 +368,12 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
         ],
       ),
     );
+  }
+
+  void _disconnect() {
+    _session.disconnect();
+    _token.clear();
+    _showMessage('已断开家庭空间');
   }
 
   Future<void> _discoverHosts() async {
@@ -349,6 +422,8 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
     final body = (note['content'] ?? '').toString().trim();
     final link = (note['url'] ?? '').toString().trim();
     final kind = (note['kind'] ?? 'image_text').toString();
+    final audioRef = (note['audioRef'] ?? '').toString();
+    final audioName = (note['audioName'] ?? '背景音乐').toString();
     final media = (note['media'] as List? ?? const [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
@@ -368,11 +443,20 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
                 scrollDirection: Axis.horizontal,
                 itemCount: media.length,
                 separatorBuilder: (_, _) => const SizedBox(width: kSpace2),
-                itemBuilder: (_, index) => _mediaTile(media[index]),
+                itemBuilder: (_, index) => _mediaTile(
+                  media[index],
+                  muteVideo: audioRef.isNotEmpty,
+                ),
               ),
             ),
             const SizedBox(height: kSpace3),
           ],
+          if (audioRef.isNotEmpty)
+            AudioBar(
+              url: '$_hostBase/api/v1/media/$audioRef',
+              name: audioName,
+              headers: {'Authorization': 'Bearer $_hostToken'},
+            ),
           Text(
             title.isEmpty ? '无标题内容' : title,
             maxLines: 2,
@@ -448,251 +532,7 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
     }
   }
 
-  Widget _publishComposer() => QCard(
-    padding: const EdgeInsets.all(kSpace4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '发布到家庭空间',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: kFontMd),
-        ),
-        const SizedBox(height: kSpace2),
-        const Text(
-          '文字、图片和视频发布到家庭主机，不经过云端；单个媒体上限 16 MB。',
-          style: TextStyle(color: kSub, fontSize: kFontXs),
-        ),
-        const SizedBox(height: kSpace3),
-        TextField(
-          controller: _publishTitle,
-          maxLength: 120,
-          decoration: const InputDecoration(labelText: '标题（可选）'),
-        ),
-        const SizedBox(height: kSpace2),
-        TextField(
-          controller: _publishBody,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: 10000,
-          decoration: const InputDecoration(labelText: '写点什么'),
-        ),
-        const SizedBox(height: kSpace2),
-        TextField(
-          controller: _publishUrl,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            labelText: '网页链接（可选）',
-            hintText: 'https://…',
-            prefixIcon: Icon(Icons.link_rounded),
-          ),
-        ),
-        const SizedBox(height: kSpace2),
-        OutlinedButton.icon(
-          onPressed: _publishing ? null : _pickPublishMedia,
-          icon: const Icon(Icons.add_photo_alternate_outlined),
-          label: Text(
-            _publishMedia.isEmpty
-                ? '添加图片或视频（最多 9 个）'
-                : '已选 ${_publishMedia.length} 个媒体 · 点击继续添加',
-          ),
-        ),
-        if (_publishMedia.isNotEmpty) ...[
-          const SizedBox(height: kSpace2),
-          SizedBox(
-            height: 52,
-            child: ReorderableListView.builder(
-              scrollDirection: Axis.horizontal,
-              buildDefaultDragHandles: true,
-              itemCount: _publishMedia.length,
-              onReorder: (oldIndex, newIndex) {
-                if (_publishing) return;
-                setState(() {
-                  if (newIndex > oldIndex) newIndex--;
-                  final item = _publishMedia.removeAt(oldIndex);
-                  _publishMedia.insert(newIndex, item);
-                });
-              },
-              itemBuilder: (context, index) {
-                final file = _publishMedia[index];
-                return Padding(
-                  key: ValueKey(file.path),
-                  padding: const EdgeInsets.only(right: kSpace2),
-                  child: InputChip(
-                    avatar: Text('${index + 1}'),
-                    label: SizedBox(
-                      width: 112,
-                      child: Text(
-                        file.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    onDeleted: _publishing
-                        ? null
-                        : () => setState(() => _publishMedia.removeAt(index)),
-                  ),
-                );
-              },
-            ),
-          ),
-          const Text(
-            '按住拖动调整顺序，第一项将作为封面',
-            style: TextStyle(color: kSub, fontSize: kFontXs),
-          ),
-        ],
-        const SizedBox(height: kSpace2),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: _uploadProgress != null
-                ? _cancelCurrentUpload
-                : (_publishing ? null : _publishText),
-            icon: _publishing
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.send_rounded),
-            label: Text(_publishing ? '发布中…' : '发布到家庭空间'),
-          ),
-        ),
-        if (_uploadProgress != null) ...[
-          const SizedBox(height: kSpace2),
-          Row(
-            children: [
-              Expanded(child: LinearProgressIndicator(value: _uploadProgress)),
-              const SizedBox(width: kSpace2),
-              Text('${(100 * _uploadProgress!).round()}%'),
-              Text('第 $_uploadIndex/${_publishMedia.length} 项'),
-              TextButton(
-                onPressed: _cancelCurrentUpload,
-                child: const Text('取消'),
-              ),
-            ],
-          ),
-        ],
-      ],
-    ),
-  );
-
-  Future<void> _publishText() async {
-    final title = _publishTitle.text.trim();
-    final body = _publishBody.text.trim();
-    final link = _publishUrl.text.trim();
-    if (title.isEmpty &&
-        body.isEmpty &&
-        link.isEmpty &&
-        _publishMedia.isEmpty) {
-      _showMessage('先写点内容再发布');
-      return;
-    }
-    setState(() => _publishing = true);
-    final mediaRows = <Map<String, dynamic>>[];
-    for (var index = 0; index < _publishMedia.length; index++) {
-      final selected = _publishMedia[index];
-      if (mounted) setState(() => _uploadIndex = index + 1);
-      final size = await selected.length();
-      if (size > 16 * 1024 * 1024) {
-        if (mounted) setState(() => _publishing = false);
-        _showMessage('媒体超过 16 MB，请选择较小文件');
-        return;
-      }
-      final upload = await uploadLanMedia(
-        baseUrl: _hostBase,
-        token: _hostToken,
-        name: selected.name,
-        contentType:
-            lookupMimeType(selected.name) ?? 'application/octet-stream',
-        bytes: selected.openRead(),
-        length: size,
-        onProgress: (sent, total) {
-          if (mounted) {
-            setState(() => _uploadProgress = total == 0 ? 0 : sent / total);
-          }
-        },
-        onCancelReady: (cancel) {
-          if (mounted) setState(() => _cancelUpload = cancel);
-        },
-      );
-      if (!mounted || _uploadProgress == null) return;
-      if (upload['_status'] != 201) {
-        if (mounted) setState(() => _publishing = false);
-        _showMessage((upload['error'] ?? '媒体上传失败').toString());
-        return;
-      }
-      mediaRows.add({
-        'ref': upload['ref'],
-        'name': upload['name'] ?? selected.name,
-        'isVideo': upload['isVideo'] == true,
-        'w': 0,
-        'h': 0,
-      });
-    }
-    final result = await publishLanPost(
-      baseUrl: _hostBase,
-      token: _hostToken,
-      post: {
-        'kind': mediaRows.isEmpty
-            ? (link.isEmpty ? 'thought' : 'link')
-            : (mediaRows.length == 1 && mediaRows.first['isVideo'] == true
-                  ? 'video'
-                  : 'image_text'),
-        'title': title,
-        'content': body,
-        'url': link,
-        'channelId': _selectedChannelId,
-        'media': mediaRows,
-        'coverRef': mediaRows.isEmpty ? null : mediaRows.first['ref'],
-      },
-    );
-    if (!mounted) return;
-    setState(() => _publishing = false);
-    setState(() => _uploadProgress = null);
-    _uploadIndex = 0;
-    _cancelUpload = null;
-    if (result['_status'] != 201 && result['_status'] != 200) {
-      _showMessage((result['error'] ?? '主机拒绝发布').toString());
-      return;
-    }
-    final created = result['note'];
-    if (created is Map) {
-      final note = Map<String, dynamic>.from(created);
-      setState(() {
-        _allNotes = [note, ..._allNotes];
-        _notes =
-            _selectedChannelId == null ||
-                note['channelId']?.toString() == _selectedChannelId
-            ? [note, ..._notes]
-            : _notes;
-      });
-    }
-    _publishTitle.clear();
-    _publishBody.clear();
-    _publishUrl.clear();
-    setState(() => _publishMedia = []);
-    _showMessage('已发布到家庭空间');
-  }
-
-  Future<void> _pickPublishMedia() async {
-    final picker = ImagePicker();
-    final remaining = 9 - _publishMedia.length;
-    if (remaining <= 0) {
-      _showMessage('最多选择 9 个媒体');
-      return;
-    }
-    final files = await picker.pickMultipleMedia(limit: remaining);
-    if (!mounted || files.isEmpty) return;
-    final paths = _publishMedia.map((file) => file.path).toSet();
-    setState(
-      () => _publishMedia = [
-        ..._publishMedia,
-        ...files.where((file) => !paths.contains(file.path)).take(remaining),
-      ],
-    );
-  }
-
-  Widget _mediaTile(Map<String, dynamic> media) {
+  Widget _mediaTile(Map<String, dynamic> media, {bool muteVideo = false}) {
     final ref = (media['ref'] ?? '').toString();
     final isVideo = media['isVideo'] == true;
     final url = '$_hostBase/api/v1/media/$ref';
@@ -723,6 +563,7 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
                 cachedPath: _cachedPaths[ref],
                 width: 150,
                 height: 150,
+                muted: muteVideo,
               )
             else if (_cachedBytes[ref] != null)
               Image.memory(
@@ -780,7 +621,7 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
   Future<void> _cacheMedia(Map<String, dynamic> media) async {
     final ref = (media['ref'] ?? '').toString();
     if (ref.isEmpty || _cacheBusy.contains(ref)) return;
-    if (_cachedBytes.containsKey(ref)) {
+    if (_cachedBytes.containsKey(ref) || _cachedPaths.containsKey(ref)) {
       if (mounted) _showMessage('已缓存到本机');
       return;
     }
@@ -795,6 +636,7 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
       saved = await writeCachedMedia(ref, bytes);
       if (saved && mounted) {
         final path = await cachedMediaPath(ref);
+        if (!mounted) return;
         setState(() {
           _cachedBytes[ref] = bytes;
           if (path != null) _cachedPaths[ref] = path;
@@ -808,7 +650,8 @@ class _LanConnectScreenState extends State<LanConnectScreen> {
 
   Widget _cacheButton(Map<String, dynamic> media) {
     final ref = (media['ref'] ?? '').toString();
-    final cached = _cachedBytes.containsKey(ref);
+    final cached =
+        _cachedBytes.containsKey(ref) || _cachedPaths.containsKey(ref);
     final busy = _cacheBusy.contains(ref);
     return GestureDetector(
       onTap: busy ? null : () => _cacheMedia(media),

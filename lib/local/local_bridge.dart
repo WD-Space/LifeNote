@@ -7,6 +7,7 @@ library;
 
 import 'local_bridge_stub.dart'
     if (dart.library.js_interop) 'local_bridge_web.dart'
+    if (dart.library.io) 'local_bridge_io.dart'
     as impl;
 
 /// 一次本地导入的媒体引用（文件已拷贝进壳的媒体目录）。
@@ -62,6 +63,12 @@ class LocalMediaRef {
 /// 是否运行在带本地桥的壳里（单机能力可用）。
 bool get localBridgeAvailable => impl.available;
 
+/// 当前设备能否作为家庭空间主机（Mac/NAS 壳可以，手机不可以）。
+bool get lanHostAvailable => impl.lanHostAvailable;
+
+/// 原生端激活本机空间（手机落盘）。Web / 测试环境安全空转。
+Future<void> initializeLocalBridge() => impl.initializeLocalBridge();
+
 /// 原生文件面板多选图片/视频，拷贝进本地媒体目录后返回引用。
 /// 用户取消返回空列表。
 Future<List<LocalMediaRef>> pickMediaLocal({
@@ -77,6 +84,12 @@ Future<List<LocalMediaRef>> pickMediaLocal({
 /// 读取本地媒体字节（发件箱补传云端用）。失败返回 null。
 Future<List<int>?> readLocalMedia(String ref) => impl.readLocalMedia(ref);
 
+/// 读取本机媒体在磁盘上的真实路径（播放本地音频用）。
+Future<String?> localMediaPath(String ref) => impl.localMediaPath(ref);
+
+/// 选择本机音频文件并复制进空间媒体目录。
+Future<List<LocalMediaRef>> pickAudioLocal() => impl.pickAudioLocal();
+
 /// 从本地视频均匀抽 N 帧 JPEG 字节（发布页「设置封面」用）。
 /// 壳内走原生 AVFoundation；浏览器/测试环境返回空列表。
 Future<List<List<int>>> videoFrames(String ref, {int count = 6}) =>
@@ -88,10 +101,12 @@ Future<bool> saveNotesJson(String json) => impl.saveNotesJson(json);
 /// 读取本机笔记 JSON（无内容返回空串）。
 Future<String> readNotesJson() => impl.readNotesJson();
 
-/// 发件箱队列 JSON 读写（壳原子落盘 outbox.json）。
-Future<bool> saveOutboxJson(String json) => impl.saveOutboxJson(json);
+/// 发布草稿 JSON 读写（未发布内容跨页面保留）。
+Future<bool> saveDraftJson(String json) => impl.saveDraftJson(json);
 
-Future<String> readOutboxJson() => impl.readOutboxJson();
+Future<String> readDraftJson() => impl.readDraftJson();
+
+Future<void> deleteDraftJson() => impl.deleteDraftJson();
 
 /// 删除本地媒体文件。
 Future<void> deleteLocalMedia(String ref) => impl.deleteLocalMedia(ref);

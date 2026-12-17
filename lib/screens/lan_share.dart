@@ -5,8 +5,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../local/local_bridge.dart' as lb;
 import '../theme.dart';
 
-/// Mac 主机的家庭 Wi-Fi 只读共享控制页。
-/// v1 明确只读：手机可以浏览内容和媒体，写入仍由主机完成。
+/// Mac / NAS 主机的家庭 Wi-Fi 共享控制页。
+/// 同一 Wi-Fi 下的设备可以浏览内容，配对后也可写入内容。
 class LanShareScreen extends StatefulWidget {
   const LanShareScreen({super.key});
 
@@ -18,7 +18,7 @@ class _LanShareScreenState extends State<LanShareScreen> {
   Map<String, dynamic> _status = const {'running': false};
   bool _loading = true;
 
-  bool get _available => lb.localBridgeAvailable;
+  bool get _available => lb.lanHostAvailable;
   bool get _running => _status['running'] == true;
 
   @override
@@ -28,22 +28,38 @@ class _LanShareScreenState extends State<LanShareScreen> {
   }
 
   Future<void> _refresh() async {
-    final value = await lb.lanHostStatus();
-    if (!mounted) return;
-    setState(() {
-      _status = value;
-      _loading = false;
-    });
+    try {
+      final value = await lb.lanHostStatus();
+      if (!mounted) return;
+      setState(() {
+        _status = value;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _status = {'running': false, 'error': '读取共享状态失败：$e'};
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _toggle() async {
     setState(() => _loading = true);
-    final value = _running ? await lb.stopLanHost() : await lb.startLanHost();
-    if (!mounted) return;
-    setState(() {
-      _status = value;
-      _loading = false;
-    });
+    try {
+      final value = _running ? await lb.stopLanHost() : await lb.startLanHost();
+      if (!mounted) return;
+      setState(() {
+        _status = value;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _status = {'running': false, 'error': '切换共享失败：$e'};
+        _loading = false;
+      });
+    }
   }
 
   void _copy(String value, String message) {
@@ -87,7 +103,7 @@ class _LanShareScreenState extends State<LanShareScreen> {
                     const SizedBox(width: kSpace3),
                     const Expanded(
                       child: Text(
-                        '让同一 Wi-Fi 下的手机浏览本机空间',
+                        '让同一 Wi-Fi 下的设备访问家庭空间',
                         style: TextStyle(
                           fontSize: kFontMd,
                           fontWeight: FontWeight.w700,
@@ -105,7 +121,7 @@ class _LanShareScreenState extends State<LanShareScreen> {
                 const SizedBox(height: kSpace3),
                 Text(
                   _available
-                      ? '服务只读，不会把媒体上传云端。关闭页面或开关后端口立即停止。'
+                      ? '媒体与内容只经局域网传输，不上传云端。关闭开关后端口立即停止。'
                       : '当前环境没有 macOS 本地桥，只有 Mac 主机壳可以开启共享。',
                   style: const TextStyle(color: kSub, height: 1.6),
                 ),

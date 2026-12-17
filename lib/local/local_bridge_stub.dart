@@ -4,12 +4,17 @@ library;
 import 'local_bridge.dart';
 
 bool get available => false;
+bool get lanHostAvailable => false;
+
+Future<void> initializeLocalBridge() async {}
 
 Future<List<LocalMediaRef>> pickMediaLocal(
         {bool allowVideo = true, bool videoOnly = false, int maxCount = 9}) async =>
     const [];
 
 Future<List<int>?> readLocalMedia(String ref) async => null;
+Future<String?> localMediaPath(String ref) async => null;
+Future<List<LocalMediaRef>> pickAudioLocal() async => const [];
 
 Future<List<List<int>>> videoFrames(String ref, {int count = 6}) async =>
     const [];
@@ -18,9 +23,9 @@ Future<bool> saveNotesJson(String json) async => false;
 
 Future<String> readNotesJson() async => '';
 
-Future<bool> saveOutboxJson(String json) async => false;
-
-Future<String> readOutboxJson() async => '';
+Future<bool> saveDraftJson(String json) async => false;
+Future<String> readDraftJson() async => '';
+Future<void> deleteDraftJson() async {}
 
 Future<void> deleteLocalMedia(String ref) async {}
 

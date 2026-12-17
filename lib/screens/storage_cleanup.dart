@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../lan/lan_media_cache.dart';
 import '../local/local_bridge.dart' as lb;
-import '../local/outbox.dart';
+import '../local/local_note_store.dart';
 import '../space/space_backup.dart';
 import '../theme.dart';
+import '../widgets/local_image.dart';
 import '../widgets/q_dialog.dart';
 
 class StorageCleanupScreen extends StatefulWidget {
@@ -96,6 +97,8 @@ class _StorageCleanupScreenState extends State<StorageCleanupScreen> {
     );
     if (!ok) return;
     final count = await clearCachedMedia();
+    clearLocalImageCache();
+    appState.refreshLibrary();
     await _load();
     if (mounted) appState.showToast('已清理 $count 个离线缓存文件');
   }

@@ -102,6 +102,16 @@ class LocalNote {
   /// true = 在发件箱里等待补传。
   bool pendingCloud;
 
+  /// 归档内容仍保留在本机，但不进入内容流与频道目录。
+  bool archived;
+
+  /// 家庭空间断连时暂存在本机，重连后自动补传。
+  bool pendingLan;
+
+  /// 背景音乐：存进本机媒体目录的音频引用。
+  String? audioRef;
+  String? audioName;
+
   LocalNote({
     required this.id,
     required this.kind,
@@ -123,6 +133,10 @@ class LocalNote {
     this.commentsCount = 0,
     this.cloudNoteId,
     this.pendingCloud = false,
+    this.archived = false,
+    this.pendingLan = false,
+    this.audioRef,
+    this.audioName,
   }) : tags = List<String>.from(tags),
        attachments = List<NoteAttachment>.from(attachments),
        media = List<LocalMedia>.from(media),
@@ -152,6 +166,10 @@ class LocalNote {
     'commentsCount': commentsCount,
     'cloudNoteId': cloudNoteId,
     'pendingCloud': pendingCloud,
+    'archived': archived,
+    'pendingLan': pendingLan,
+    'audioRef': audioRef,
+    'audioName': audioName,
   };
 
   factory LocalNote.fromJson(Map<String, dynamic> j) => LocalNote(
@@ -181,6 +199,10 @@ class LocalNote {
     commentsCount: (j['commentsCount'] as num?)?.toInt() ?? 0,
     cloudNoteId: j['cloudNoteId']?.toString(),
     pendingCloud: (j['pendingCloud'] as bool?) ?? false,
+    archived: (j['archived'] as bool?) ?? false,
+    pendingLan: (j['pendingLan'] as bool?) ?? false,
+    audioRef: j['audioRef']?.toString(),
+    audioName: j['audioName']?.toString(),
   );
 }
 
@@ -277,6 +299,7 @@ class LocalNoteStore {
     for (final n in notes) {
       referenced.addAll(n.media.map((m) => m.ref));
       if (n.coverRef != null) referenced.add(n.coverRef!);
+      if (n.audioRef != null) referenced.add(n.audioRef!);
     }
     return _orphanedMediaRefs.difference(referenced);
   }
@@ -286,6 +309,7 @@ class LocalNoteStore {
     for (final n in notes) {
       referenced.addAll(n.media.map((m) => m.ref));
       if (n.coverRef != null) referenced.add(n.coverRef!);
+      if (n.audioRef != null) referenced.add(n.audioRef!);
     }
     return diskRefs.toSet().difference(referenced);
   }
@@ -300,13 +324,21 @@ class LocalNoteStore {
   }
 
   /// 本机笔记 → 列表/详情通用的 Note 模型（展示零改动）。
-  static Note toNote(LocalNote n, {String authorName = ''}) {
+  static Note toNote(
+    LocalNote n, {
+    String authorName = '',
+    String? authorId,
+  }) {
     final urls = n.media.map((m) => m.url).toList();
     return Note.fromJson({
       'id': n.id,
-      'author_id': 'local',
+      'author_id': authorId ?? 'local',
       'author_name': authorName,
-      'emoji': n.kind == 'app' ? '🚀' : (n.kind == 'video' ? '🎬' : '📝'),
+      'emoji': n.kind == 'app'
+          ? '🚀'
+          : n.kind == 'video'
+          ? '🎬'
+          : (n.kind == 'article' || n.kind == 'text' ? '📖' : '📝'),
       'title': n.title,
       'content': n.content,
       'likes': n.likes,
@@ -323,8 +355,12 @@ class LocalNoteStore {
       'media': urls,
       'media_urls': urls,
       'attachments': n.attachments.map((a) => a.toJson()).toList(),
+      'has_audio': n.audioRef != null && n.audioRef!.isNotEmpty,
       'status': n.status == 'local' ? 'approved' : n.status,
       'created_at': n.createdAt.toIso8601String(),
     });
   }
 }
+
+/// 全局本机笔记仓库（UI 与发件箱共享同一份内容）。
+final LocalNoteStore localNoteStore = LocalNoteStore();

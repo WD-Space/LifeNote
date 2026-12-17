@@ -3,7 +3,11 @@ library;
 
 import 'package:flutter/widgets.dart';
 
-Widget buildVideoView(String url, {BoxFit fit = BoxFit.cover}) {
+Widget buildVideoView(
+  String url, {
+  BoxFit fit = BoxFit.cover,
+  bool muted = false,
+}) {
   return Container(
     color: const Color(0xFF1A1A1A),
     alignment: Alignment.center,

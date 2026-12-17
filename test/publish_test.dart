@@ -19,7 +19,7 @@ void main() {
     expect(find.text('网站'), findsOneWidget);
 
     // 默认图文：入口已按小红书分开，媒体区只出现「添加图片」
-    expect(find.text('添加图片'), findsWidgets);
+    expect(find.text('添加图片 / 视频'), findsWidgets);
 
     // 切到网站类型
     await tester.tap(find.text('网站'));
@@ -114,5 +114,20 @@ void main() {
 
     expect(find.text('请先填写标题（必填）'), findsWidgets);
     await tester.pump(const Duration(seconds: 3)); // 等 toast 计时器结束
+  });
+
+  test('图文视频混排统一按图片在前、视频在后', () {
+    final ordered = orderImagesBeforeVideos(
+      ['v1', 'i1', 'v2', 'i2'],
+      (e) => e.startsWith('v'),
+    );
+    expect(ordered, ['i1', 'i2', 'v1', 'v2']);
+  });
+
+  test('正文中的 #话题 会去重提取为结构化标签', () {
+    expect(
+      extractHashtags('周末去海边 #旅行 #美食，再记一次 #旅行 #摄影'),
+      ['旅行', '美食', '摄影'],
+    );
   });
 }

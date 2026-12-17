@@ -18,21 +18,15 @@ void main() {
     expect(formatDuration(3600), '60:00');
   });
 
-  testWidgets('首页默认推荐，切到频道显示订阅源信息流', (tester) async {
+  testWidgets('内容页只读本机内容，不再有关注/推荐社交 Tab', (tester) async {
     appState.init();
     appState.browseAsGuest();
     await tester.pumpWidget(const MaterialApp(home: FeedHome()));
     await tester.pumpAndSettle();
 
-    // 顶部两个 tab：频道已取代关注
-    expect(find.text('频道'), findsOneWidget);
-    expect(find.text('推荐'), findsOneWidget);
     expect(find.text('关注'), findsNothing);
-
-    // 切到频道：渲染频道流（游客态看公开频道，不出现「登录后查看」引导）
-    await tester.tap(find.text('频道'));
-    await tester.pumpAndSettle();
-    expect(find.text('登录后查看消息'), findsNothing);
+    expect(find.text('推荐'), findsNothing);
+    expect(find.text('登录'), findsNothing);
   });
 
   testWidgets('首页频道只显示频道目录，不直接展开历史消息流', (tester) async {
@@ -85,6 +79,31 @@ void main() {
     expect(find.text('00:12'), findsOneWidget);
     // 三张都不含 +N
     expect(find.textContaining('+'), findsNothing);
+  });
+
+  testWidgets('4/5/6/9 张媒体分别铺满对应宫格', (tester) async {
+    for (final count in [4, 5, 6, 9]) {
+      final medias = List<CollageMedia>.generate(
+        count,
+        (i) => CollageMedia(
+          url: i == count - 1 ? 'last.mp4' : 'img_$i.jpg',
+          isVideo: i == count - 1,
+          duration: i == count - 1 ? '00:08' : null,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaCollage(medias: medias, height: 240),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GestureDetector), findsNWidgets(count),
+          reason: '$count 张媒体应全部铺开');
+      expect(find.text('00:08'), findsOneWidget);
+      expect(find.textContaining('+'), findsNothing);
+    }
   });
 
   testWidgets('频道详情按日期胶囊分组，媒体在上文字在下', (tester) async {

@@ -1,12 +1,14 @@
 /// 频道式媒体拼贴网格：把一条笔记的多个媒体一次性铺开。
 ///
-/// 借鉴 Telegram 频道的相册排版（一条消息打包一批素材，一眼看全）：
+/// 借鉴频道相册排版（一条消息打包一批素材，一眼看全）：
 /// - 1 张：整张大图
 /// - 2 张：左右等分
-/// - 3 张：左 1 大 + 右 2 小（对齐 Telegram 相册的 1+2）
-/// - 4 张：2x2 等分
-/// - 5 张及以上：1 大 + N 小，最多平铺 9 张，多余显示「+N」
-/// 视频格叠播放角标，有封面时显示封面；点击交给外部（全屏图 / 播放视频）。
+/// - 3 张：左 1 大 + 右 2 小
+/// - 4 张：左 1 大 + 右 3 小
+/// - 5 张：上 2 下 3
+/// - 6/9 张：3 列 N 宫格；7/8 张按行补齐，多余位置留空
+/// - 超过 9 张：只显示 9 格，第 9 格叠「+N」
+/// 图片与视频按传入顺序混排（发布时已保证图片在前、视频在后）。
 library;
 
 import 'package:flutter/material.dart';
@@ -56,31 +58,23 @@ class MediaCollage extends StatelessWidget {
   Widget build(BuildContext context) {
     final list = medias.take(9).toList(growable: false);
     if (list.isEmpty) return const SizedBox.shrink();
-    if (list.length == 1) return _tile(list.first, 0, height);
 
-    final extra = medias.length - list.length;
     return ClipRRect(
       borderRadius: BorderRadius.circular(kRadiusMd),
       child: SizedBox(
         width: double.infinity,
         height: height,
-        child: _layout(list, extra),
+        child: list.length == 1 ? _tile(list.first, 0, height) : _layout(list),
       ),
     );
   }
 
-  Widget _layout(List<CollageMedia> list, int extra) {
+  Widget _layout(List<CollageMedia> list) {
     switch (list.length) {
       case 2:
-        return Row(
-          children: [
-            Expanded(child: _tile(list[0], 0, height)),
-            SizedBox(width: gap),
-            Expanded(child: _tile(list[1], 1, height)),
-          ],
-        );
+        return _row(list, 0, 2, height);
       case 3:
-        // 左大右两小：Telegram 相册的经典 1+2。
+        // 左大右两小。
         return Row(
           children: [
             Expanded(flex: 2, child: _tile(list[0], 0, height)),
@@ -98,50 +92,56 @@ class MediaCollage extends StatelessWidget {
           ],
         );
       case 4:
-        return _grid(list, 2, extra);
-      default:
-        // 5~9：左大 + 右 4~8 宫格（2 列），整体更接近截图里的资源帖。
-        final rightCount = list.length - 1;
-        final rows = (rightCount / 2).ceil();
+        // 左大右三小：对齐「1 图 + 3 图/视频」的频道帖样式。
+        final rightH = (height - gap * 2) / 3;
         return Row(
           children: [
-            Expanded(flex: 2, child: _tile(list[0], 0, height)),
+            Expanded(flex: 3, child: _tile(list[0], 0, height)),
             SizedBox(width: gap),
             Expanded(
               flex: 2,
               child: Column(
                 children: [
-                  for (var r = 0; r < rows; r++) ...[
-                    Expanded(
-                      child: Row(
-                        children: [
-                          for (var c = 0; c < 2; c++) ...[
-                            if (r * 2 + c < rightCount)
-                              Expanded(
-                                child: _tile(
-                                  list[1 + r * 2 + c],
-                                  1 + r * 2 + c,
-                                  (height - gap * (rows - 1)) / rows,
-                                ),
-                              )
-                            else
-                              const Expanded(child: SizedBox.expand()),
-                            if (c == 0) SizedBox(width: gap),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (r < rows - 1) SizedBox(height: gap),
-                  ],
+                  _tile(list[1], 1, rightH),
+                  SizedBox(height: gap),
+                  _tile(list[2], 2, rightH),
+                  SizedBox(height: gap),
+                  _tile(list[3], 3, rightH),
                 ],
               ),
             ),
           ],
         );
+      case 5:
+        // 上 2 下 3：视频多在上面的频道帖常见排版。
+        final usable = height - gap;
+        final topH = usable * 3 / 5;
+        final bottomH = usable - topH;
+        return Column(
+          children: [
+            SizedBox(height: topH, child: _row(list, 0, 2, topH)),
+            SizedBox(height: gap),
+            SizedBox(height: bottomH, child: _row(list, 2, 3, bottomH)),
+          ],
+        );
+      default:
+        // 6/9 张为均匀 3 列；7/8 张按行补齐，尾行留空。
+        return _grid(list, 3);
     }
   }
 
-  Widget _grid(List<CollageMedia> list, int cols, int extra) {
+  Widget _row(List<CollageMedia> list, int start, int count, double rowH) {
+    return Row(
+      children: [
+        for (var i = 0; i < count; i++) ...[
+          if (i > 0) SizedBox(width: gap),
+          Expanded(child: _tile(list[start + i], start + i, rowH)),
+        ],
+      ],
+    );
+  }
+
+  Widget _grid(List<CollageMedia> list, int cols) {
     final rows = (list.length / cols).ceil();
     return Column(
       children: [

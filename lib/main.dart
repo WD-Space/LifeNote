@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'app_state.dart';
 import 'app_shell.dart';
 import 'device_frame.dart';
-import 'local/outbox.dart';
-import 'site_guard.dart';
+import 'kv.dart';
+import 'local/local_bridge.dart' as lb;
+import 'local/local_note_store.dart';
 import 'theme.dart';
 
 /// 全局滚动行为：消除 Web 端默认的蓝色 overscroll 光晕（一眼"网页套壳"的破绽），
@@ -25,24 +26,22 @@ class QuanziScrollBehavior extends ScrollBehavior {
   }
 }
 
-void main() {
-  appState.init();
-  // 临时走查入口：?demo=1 进入演示模式（走查后评估是否保留）
-  // skip=1 直接跳过兴趣引导，供 macOS/Web 壳预览与自动化走查使用。
-  if (Uri.base.queryParameters['demo'] == '1') {
-    appState.demoLogin();
-    if (Uri.base.queryParameters['skip'] == '1') {
-      appState.finishOnboarding(const []);
-    }
-    final tab = Uri.base.queryParameters['tab'];
-    if (tab != null && AppState.tabs.contains(tab)) appState.goTab(tab);
-  }
-  // 站点域名白名单：与首屏并行加载，拉到配置后才判定放行与否
-  SiteGuard.instance.load();
-  // 单机库：本机笔记 + 发件箱（壳内生效；浏览器端自动空转）
-  initLocalLibrary();
-  appState.restoreCloudSession(); // 恢复云端会话 / 处理 OAuth 回调（异步，完成后自动刷新 UI）
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  appState.step = 'loading';
   runApp(const QuanziApp());
+  try {
+    await initializeKv();
+  } catch (_) {}
+  appState.init();
+  // 本机空间：手机原生落盘 / macOS 壳桥接 / 浏览器端空转。
+  try {
+    await lb.initializeLocalBridge();
+    await localNoteStore.load();
+  } catch (_) {
+    appState.showToast('本地空间加载失败，已进入临时模式');
+  }
+  appState.finishStartup();
 }
 
 class QuanziApp extends StatelessWidget {
@@ -50,23 +49,45 @@ class QuanziApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '生活笔记',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'CJKFont',
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: kBrand, primary: kBrand, secondary: kBrand2),
-        scaffoldBackgroundColor: kBg,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
-          foregroundColor: kText,
-          elevation: 0.5,
-        ),
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) => MaterialApp(
+        title: '生活笔记',
+        debugShowCheckedModeBanner: false,
+        themeMode: appState.themeMode,
+        theme: _buildTheme(Brightness.light),
+        darkTheme: _buildTheme(Brightness.dark),
+        scrollBehavior: const QuanziScrollBehavior(),
+        home: const DeviceFrame(child: AppShell()),
       ),
-      scrollBehavior: const QuanziScrollBehavior(),
-      home: const DeviceFrame(child: AppShell()),
+    );
+  }
+
+  ThemeData _buildTheme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: kBrand,
+      primary: kBrand,
+      secondary: kBrand2,
+      brightness: brightness,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      fontFamily: 'CJKFont',
+      colorScheme: scheme,
+      scaffoldBackgroundColor: dark ? const Color(0xFF141416) : kBg,
+      canvasColor: dark ? const Color(0xFF1C1C1F) : Colors.white,
+      cardColor: dark ? const Color(0xFF1C1C1F) : Colors.white,
+      appBarTheme: AppBarTheme(
+        backgroundColor: dark ? const Color(0xFF1C1C1F) : Colors.white,
+        foregroundColor: dark ? Colors.white : kText,
+        elevation: 0.5,
+      ),
+      dividerColor: dark ? const Color(0xFF333338) : kLine,
+      textTheme: TextTheme(
+        bodyMedium: TextStyle(color: dark ? Colors.white : kText),
+        bodySmall: TextStyle(color: dark ? Color(0xFFB5B5BA) : kSub),
+      ),
     );
   }
 }

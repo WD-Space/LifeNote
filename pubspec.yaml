@@ -1,5 +1,5 @@
 name: quanzi_flutter
-description: "生活笔记 · 社区交友 —— Flutter + WorkBuddy 云 BaaS 多端应用（Android / iOS / Web / macOS 一套代码）"
+description: "生活笔记 · 本地优先的私人内容空间，支持本机与家庭 NAS/Mac 共享（Android / iOS / Web / macOS 一套代码）"
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -15,6 +15,8 @@ dependencies:
   mime: ^2.1.0
   cupertino_icons: ^1.0.8
   ffi: ^2.1.3
+  file_picker: ^8.0.0
+  just_audio: ^0.9.40
   multicast_dns: ^0.3.3
   path_provider: ^2.1.6
   qr_flutter: ^4.1.0

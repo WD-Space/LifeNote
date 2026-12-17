@@ -12,8 +12,8 @@ class Waterfall extends StatelessWidget {
   final void Function(Note)? onLongPress;
   /// 每条笔记的自定义角标文案（如本机笔记的「仅本机/待发布」）。
   final String? Function(Note)? badgeFor;
-  /// 当前列表滚动偏移；远离可视区的卡片只保留占位高度，降低首屏构建压力。
-  final double scrollOffset;
+  /// 当前列表滚动偏移；为 null 时不做离屏裁剪（适配短列表/无权监听滚动的页面）。
+  final double? scrollOffset;
   const Waterfall({
     super.key,
     required this.notes,
@@ -21,7 +21,7 @@ class Waterfall extends StatelessWidget {
     this.onLike,
     this.onLongPress,
     this.badgeFor,
-    this.scrollOffset = 0,
+    this.scrollOffset,
   });
 
   /// 每列目标宽度：手机约 2 列，桌面按可用宽度铺到最多 5 列。
@@ -41,8 +41,9 @@ class Waterfall extends StatelessWidget {
     // 头图高度按图片比例算，估高必须用同一个宽度，否则分列会偏移。
     final cardW = available / count - NoteCard.cardGap * 2;
     final viewportH = media.height;
-    final visibleFrom = scrollOffset - 600;
-    final visibleTo = scrollOffset + viewportH + 900;
+    final offset = scrollOffset;
+    final visibleFrom = (offset ?? 0) - 600;
+    final visibleTo = offset == null ? double.infinity : offset + viewportH + 900;
     for (final n in notes) {
       // 按最短列堆叠，还原小红书式参差瀑布流。
       var i = 0;

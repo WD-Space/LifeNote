@@ -17,6 +17,14 @@ def read(path: str) -> str:
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
+def read_parts(path: str, pattern: str) -> str:
+    """读取入口文件 + 其 part 文件，兼容拆分后的库结构。"""
+    extra = "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted(ROOT.glob(pattern))
+    )
+    return read(path) + "\n" + extra
+
+
 def block(text: str, start_marker: str) -> str:
     i = text.find(start_marker)
     if i < 0:
@@ -31,47 +39,42 @@ def rule(name: str, hit: bool, detail: str = "") -> dict:
 
 def collect() -> list[dict]:
     detail = read("lib/screens/note_detail.dart")
-    theme = read("lib/theme.dart")
+    theme = read_parts("lib/theme.dart", "lib/theme/*.dart")
     lightbox = read("lib/widgets/image_lightbox.dart")
     feed = read("lib/screens/feed_home.dart")
     card = read("lib/widgets/note_card.dart")
-    shell = read("lib/app_shell.dart")
-    cloud_web = read("lib/cloud_platform_web.dart")
+    shell = read_parts("lib/app_shell.dart", "lib/app_shell/*.dart")
     app_view = read("lib/screens/app_view.dart")
-    message = read("lib/screens/message.dart")
-    notify = read("lib/screens/notify.dart")
     profile = read("lib/screens/profile.dart")
     search = read("lib/screens/search.dart")
     waterfall = read("lib/widgets/waterfall.dart")
     index_html = read("web/index.html")
-    auth = read("lib/screens/auth.dart")
-    app_shell_src = read("lib/app_shell.dart")
+    app_shell_src = shell
     mac_shell = read("tool/macos_wrapper/main.swift")
     app_state_src = read("lib/app_state.dart")
     device_frame = read("lib/device_frame.dart")
     settings = read("lib/screens/settings.dart")
-    publish_src = read("lib/screens/publish.dart")
-    cloud_repo_src = read("lib/cloud_repo.dart")
+    publish_src = read_parts("lib/screens/publish.dart", "lib/screens/publish/*.dart")
     bridge_web = read("lib/local/local_bridge_web.dart")
-    outbox_src = read("lib/local/outbox.dart")
     ai_settings = read("lib/screens/ai_settings.dart")
-    channel_src = read("lib/screens/channel.dart")
-    app_shell_src = read("lib/app_shell.dart")
-    message_src = read("lib/screens/message.dart")
-    discover_src = read("lib/screens/discover.dart")
+    channel_src = read_parts("lib/screens/channel.dart", "lib/screens/channel/*.dart")
     collage_src = read("lib/widgets/media_collage.dart")
     ai_writing = read("lib/services/ai_writing_service.dart")
     ai_client = read("lib/services/ai_client.dart")
     ai_config_src = read("lib/services/ai_config.dart")
-    brand_src = "\n".join(read(p) for p in (
-        "pubspec.yaml", "web/index.html", "web/manifest.json",
-        "lib/main.dart", "lib/app_shell.dart", "lib/screens/settings.dart",
-        "lib/screens/auth.dart", "lib/screens/ai_settings.dart",
-        "lib/screens/message.dart", "lib/screens/site_blocked.dart",
-        "lib/screens/legal.dart", "lib/widgets/text_card_canvas.dart",
-        "lib/services/ai_writing_service.dart",
-        "tool/macos_wrapper/Info.plist", "tool/macos_wrapper/main.swift",
-    ))
+    brand_src = "\n".join([
+        read(p) for p in (
+            "pubspec.yaml", "web/index.html", "web/manifest.json",
+            "lib/main.dart", "lib/screens/settings.dart",
+            "lib/screens/ai_settings.dart", "lib/screens/legal.dart",
+            "lib/widgets/text_card_canvas.dart",
+            "lib/services/ai_writing_service.dart",
+            "tool/macos_wrapper/Info.plist", "tool/macos_wrapper/main.swift",
+        )
+    ] + [
+        p.read_text(encoding="utf-8")
+        for p in sorted(ROOT.glob("lib/app_shell/*.dart"))
+    ])
 
     out: list[dict] = []
     out.append(rule(
@@ -124,7 +127,6 @@ def collect() -> list[dict]:
         "搜索结果外层固定估高 SizedBox，卡片底部留白",
     ))
     out.append(rule("lightbox_no_precache", "precacheImage" not in lightbox, "lightbox 未预加载相邻图"))
-    out.append(rule("feed_no_load_guard", "_loadSeq" not in feed, "关注/推荐快切无竞态保护"))
     out.append(rule("waterfall_no_lazy", "SizedBox(height: h)" not in waterfall, "瀑布流未做离屏占位"))
     out.append(rule(
         "video_cover_empty_gallery",
@@ -142,32 +144,6 @@ def collect() -> list[dict]:
         "iframe 未显式撑满剩余高度，内嵌页面展示不全",
     ))
     out.append(rule(
-        "guest_message_leak",
-        "_needLogin" not in message,
-        "未登录/演示态仍展示假会话或假未读角标",
-    ))
-    out.append(rule(
-        "guest_notify_leak",
-        "needLogin" not in notify,
-        "未登录/演示态仍展示假通知",
-    ))
-    out.append(rule(
-        "guest_profile_leak",
-        "_needLogin" not in profile,
-        "未登录/演示态仍展示假获赞、假粉丝或个人笔记",
-    ))
-    out.append(rule(
-        "oauth_local_deadend",
-        "origin.startsWith('https://')" not in cloud_web,
-        "本地/自定义 scheme 仍会跳 OAuth，落到无返回的平台错误页",
-    ))
-    # 协议入口：《用户协议》《隐私政策》必须可点击并路由到协议页
-    out.append(rule(
-        "legal_links_not_clickable",
-        "const Text('《用户协议》'" in auth or "const Text('《隐私政策》'" in auth,
-        "协议文字仍是纯 Text，点击无响应",
-    ))
-    out.append(rule(
         "legal_route_missing",
         "case 'legal'" not in app_shell_src,
         "协议页未注册路由，点击协议会落到首页",
@@ -183,11 +159,6 @@ def collect() -> list[dict]:
         "mac_shell_no_edit_menu",
         '#selector(NSText.paste(_:))' not in mac_shell,
         "macOS 壳缺主菜单粘贴项，Cmd+V 失效",
-    ))
-    out.append(rule(
-        "guest_unread_leak",
-        "unread = demoMode ? 0 : (m['unread'] ?? 0)" in app_state_src,
-        "游客 init 会读 mock 假未读数，消息角标显示虚假消息",
     ))
     # 桌面宽屏：DeviceFrame 必须放行真实宽度，否则 AppShell 的宽屏判断永远 false
     out.append(rule(
@@ -257,7 +228,7 @@ def collect() -> list[dict]:
     ))
     out.append(rule(
         "ai_client_config_missing",
-        not ai_settings or "aiSettings" not in app_state_src or
+        not ai_settings or "aiSettings" not in settings or
         "aiSettings" not in app_shell_src,
         "设置页缺 AI 配置入口或路由，用户无法填自己的模型",
     ))
@@ -283,23 +254,11 @@ def collect() -> list[dict]:
         "圈子" in brand_src,
         "用户可见位置仍残留旧品牌「圈子」，应统一为「生活笔记」",
     ))
-    # 上传路径必须支持幂等键：断网补传去重
-    out.append(rule(
-        "upload_not_idempotent",
-        "idemKey" not in cloud_repo_src,
-        "uploadMedia 未用幂等键命名，发件箱重试会重复上传副本",
-    ))
     # Web 桥实现不得 import dart:io（壳内跑的是 Web 构建）
     out.append(rule(
         "bridge_web_import_io",
         "dart:io" in bridge_web,
         "local_bridge_web 误引 dart:io，Web 构建会编译失败",
-    ))
-    # 发件箱必须有失败退避与防重复插入
-    out.append(rule(
-        "outbox_no_backoff",
-        "nextAttemptAt" not in outbox_src or "findPublished" not in outbox_src,
-        "发件箱缺退避或防重复插入，断网补传不可靠",
     ))
 
     # —— 发布页媒体区（小红书式）——
@@ -354,25 +313,8 @@ def collect() -> list[dict]:
     # 频道式布局：首页「关注」位已升级为「频道」tab（对齐 TG 的订阅源信息流）
     out.append(rule(
         "channel_tab_lost",
-        "labels: const ['频道', '推荐']" not in feed or
-        "return const ChannelScreen();" not in feed,
+        "ChannelScreen" not in shell or "频道" not in shell,
         "首页「频道」tab 被删或没有渲染频道流，订阅源入口丢失",
-    ))
-    out.append(rule(
-        "channel_follow_lost",
-        "_toggleFollow(" not in channel_src or
-        "CloudRepo.setFollow(" not in channel_src,
-        "频道关注动作被删，应写真实 follows 表",
-    ))
-    out.append(rule(
-        "channel_duplicate_in_discover",
-        "ChannelScreen" in discover_src,
-        "频道重复出现在发现页：发现应专注 Agent 应用，频道只在首页",
-    ))
-    out.append(rule(
-        "message_focus_lost",
-        "const ChannelScreen()" in message_src,
-        "频道混入了消息页：消息应专注人与人的对话与通知",
     ))
     out.append(rule(
         "channel_collage_lost",
@@ -410,7 +352,7 @@ def collect() -> list[dict]:
     # 首页频道 tab 只展示频道目录；频道内部才展开消息流。
     out.append(rule(
         "channel_feed_not_author_list",
-        "ChannelDirectory(channels: channels)" not in channel_src or
+        "ChannelDirectory(" not in channel_src or
         "ChannelFeed(notes: c.notes, showChannelIdentity: false)" not in channel_src,
         "首页频道 tab 应是频道目录，进入频道后才展开消息流",
     ))

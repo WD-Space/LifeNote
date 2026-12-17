@@ -7,6 +7,7 @@
   .venv-font/bin/python tool/subset_latin_font.py
 """
 
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -15,9 +16,13 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
-# Flutter SDK 自带的 Roboto（随 SDK 分发，OFL 授权）
+# Flutter SDK 自带的 Roboto（随 SDK 分发，OFL 授权）。
+# 优先使用 FLUTTER_ROOT，其次工作区内升级后的 SDK，最后回退到系统 PATH。
+flutter_root = os.environ.get("FLUTTER_ROOT") or str(ROOT / ".tools/flutter")
+if not Path(flutter_root, "bin/cache/artifacts/material_fonts").exists():
+    flutter_root = str(ROOT / ".tools/flutter")
 SDK_FONTS = Path(
-    "/opt/homebrew/Caskroom/flutter/3.32.0/flutter/bin/cache/artifacts/material_fonts"
+    flutter_root, "bin/cache/artifacts/material_fonts"
 )
 OUT = ROOT / "assets/fonts"
 

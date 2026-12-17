@@ -13,9 +13,9 @@ void main() {
     appState.init();
     await tester.pumpWidget(const QuanziApp());
     await tester.pumpAndSettle();
-    expect(find.text('搜索笔记、用户、话题'), findsOneWidget);
-    expect(find.text('登录'), findsWidgets);
-    expect(find.text('首页'), findsOneWidget);
+    expect(find.text('搜索本机内容、话题'), findsOneWidget);
+    expect(find.text('内容'), findsWidgets);
+    expect(find.text('频道'), findsWidgets);
   });
 
   testWidgets('desktop sidebar toggles from top bar', (WidgetTester tester) async {

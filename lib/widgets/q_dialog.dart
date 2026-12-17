@@ -318,7 +318,7 @@ Future<String?> qPrompt(
   int maxLines = 2,
 }) {
   final ctl = TextEditingController(text: initial);
-  return showQDialog<String>(
+  final future = showQDialog<String>(
     context,
     StatefulBuilder(
       builder: (ctx, setState) => QDialogCard(
@@ -368,4 +368,5 @@ Future<String?> qPrompt(
       ),
     ),
   );
+  return future.whenComplete(ctl.dispose);
 }

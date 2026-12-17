@@ -40,7 +40,7 @@ class NoteCard extends StatelessWidget {
       return (cardW * ch / cw).clamp(_minHeader, _maxHeader);
     }
     if (note.isApp) return _appHeader;
-    final c = note.id.codeUnitAt(note.id.length - 1);
+    final c = note.id.isEmpty ? 0 : note.id.codeUnitAt(note.id.length - 1);
     return [100.0, 130.0, 158.0][c % 3];
   }
 
@@ -56,7 +56,7 @@ class NoteCard extends StatelessWidget {
     } else if (n.isApp) {
       header = _appHeader;
     } else {
-      final c = n.id.codeUnitAt(n.id.length - 1);
+      final c = n.id.isEmpty ? 0 : n.id.codeUnitAt(n.id.length - 1);
       header = [100.0, 130.0, 158.0][c % 3];
     }
 
@@ -172,6 +172,17 @@ class NoteCard extends StatelessWidget {
                                 fontSize: kFontXs, color: kSub),
                           ),
                         ),
+                        if (note.hasAudio) ...[
+                          const SizedBox(width: kSpace1),
+                          Tooltip(
+                            message: '含背景音乐',
+                            child: Icon(
+                              Icons.music_note_rounded,
+                              size: 14,
+                              color: kBrand,
+                            ),
+                          ),
+                        ],
                         // 无点赞回调的页面（搜索结果/话题）显示静态计数，
                         // 避免出现「看着能点却没反应」的假交互。
                         onLike == null
@@ -488,16 +499,59 @@ class NoteCard extends StatelessWidget {
       );
     }
 
-    // 图文卡：渐变头图 + emoji
+    // 长文卡：书页质感 + 文章角标
+    final isArticle = note.kind == 'article' || note.kind == 'text';
     return Container(
       width: double.infinity,
       height: headerH,
-      decoration: base,
+      decoration: isArticle
+          ? BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFFFFF8EA),
+                  gradColor(note.grad).withValues(alpha: 0.22),
+                ],
+              ),
+            )
+          : base,
       alignment: Alignment.center,
-      child: EmojiIcon(
-        emoji: note.emoji,
-        title: note.title,
-        size: headerH > 120 ? 60 : 46,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          EmojiIcon(
+            emoji: note.emoji,
+            title: note.title,
+            size: headerH > 120 ? 60 : 46,
+          ),
+          if (isArticle)
+            Positioned(
+              left: 8,
+              top: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: kSpace2,
+                  vertical: kSpace1 / 2,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(kRadiusXs),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.article_outlined,
+                        color: Colors.white, size: 11),
+                    SizedBox(width: kSpace1),
+                    Text(
+                      '长文',
+                      style: TextStyle(color: Colors.white, fontSize: kFontBadge),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -11,6 +11,7 @@ class LanVideoPreview extends StatefulWidget {
   final String? cachedPath;
   final double width;
   final double height;
+  final bool muted;
 
   const LanVideoPreview({
     super.key,
@@ -19,6 +20,7 @@ class LanVideoPreview extends StatefulWidget {
     this.cachedPath,
     this.width = double.infinity,
     this.height = 180,
+    this.muted = false,
   });
 
   @override
@@ -26,26 +28,31 @@ class LanVideoPreview extends StatefulWidget {
 }
 
 class _LanVideoPreviewState extends State<LanVideoPreview> {
-  late final VideoPlayerController? _controller;
+  VideoPlayerController? _controller;
   Object? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = widget.cachedPath == null
+  void _onPlayerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _createController() {
+    _error = null;
+    final controller = widget.cachedPath == null
         ? VideoPlayerController.networkUrl(
             Uri.parse(widget.url),
             httpHeaders: {'Authorization': 'Bearer ${widget.token}'},
           )
         : cachedVideoController(widget.cachedPath!);
-    final controller = _controller;
+    _controller = controller;
     if (controller == null) {
       _error = StateError('缓存视频不可用');
       return;
     }
+    controller.addListener(_onPlayerChanged);
     controller
         .initialize()
-        .then((_) {
+        .then((_) async {
+          await controller.setVolume(widget.muted ? 0 : 1);
           if (mounted) setState(() {});
         })
         .catchError((error) {
@@ -54,7 +61,29 @@ class _LanVideoPreviewState extends State<LanVideoPreview> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _createController();
+  }
+
+  @override
+  void didUpdateWidget(covariant LanVideoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cachedPath != widget.cachedPath ||
+        oldWidget.url != widget.url ||
+        oldWidget.token != widget.token) {
+      final old = _controller;
+      old?.removeListener(_onPlayerChanged);
+      old?.dispose();
+      _createController();
+    } else if (oldWidget.muted != widget.muted) {
+      _controller?.setVolume(widget.muted ? 0 : 1);
+    }
+  }
+
+  @override
   void dispose() {
+    _controller?.removeListener(_onPlayerChanged);
     _controller?.dispose();
     super.dispose();
   }

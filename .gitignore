@@ -15,10 +15,9 @@
 
 # 站点与字体构建产物（由 tool/build_web.sh 生成）
 site_publish/
-# 本地打包的中文字体（体积大且涉及授权，不入库；后续替换为开源字体）
-assets/fonts/
 
 # 自动化与工具临时产物
+.tools/
 .venv-font/
 .playwright-cli/
 .workbuddy/
