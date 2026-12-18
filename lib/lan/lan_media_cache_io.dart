@@ -4,7 +4,7 @@ import 'package:path_provider/path_provider.dart';
 
 Future<Directory> _directory() async {
   final root = await getApplicationSupportDirectory();
-  final dir = Directory('${root.path}/Quanzi/lan-media');
+  final dir = Directory('${root.path}/LifeNote/lan-media');
   await dir.create(recursive: true);
   return dir;
 }

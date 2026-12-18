@@ -26,7 +26,27 @@ Directory get _mediaDir => Directory('${_root!.path}/media');
 Future<void> initializeLocalBridge() async {
   if (_initialized) return;
   final base = await getApplicationSupportDirectory();
-  _root = Directory('${base.path}/QuanziSpace');
+  _root = Directory('${base.path}/LifeNoteSpace');
+  // 改名前原生端数据在 QuanziSpace，首次启动迁移到 LifeNoteSpace。
+  // 目标已存在时保留两者（当作备份），避免合并冲突。
+  final legacy = Directory('${base.path}/QuanziSpace');
+  if (!await _root!.exists() && await legacy.exists()) {
+    try {
+      await legacy.rename(_root!.path);
+    } catch (_) {
+      try {
+        await _root!.create(recursive: true);
+        for (final entity
+            in await legacy.list(recursive: true).toList()) {
+          if (entity is File) {
+            final dest = File('${_root!.path}/${entity.path.substring(legacy.path.length + 1)}');
+            await dest.parent.create(recursive: true);
+            await entity.copy(dest.path);
+          }
+        }
+      } catch (_) {}
+    }
+  }
   await _root!.create(recursive: true);
   await _mediaDir.create(recursive: true);
   _initialized = true;
@@ -207,6 +227,23 @@ Future<Map<String, dynamic>> startLanHost() async => const {
 Future<Map<String, dynamic>> stopLanHost() async => const {'running': false};
 
 Future<Map<String, dynamic>> lanHostStatus() async => const {'running': false};
+
+Future<Map<String, dynamic>> rotateLanHostToken() async => const {
+  'running': false,
+  'error': '手机端请作为客户端连接家庭空间',
+};
+
+Future<Map<String, dynamic>> setLanShareScope({
+  required String mode,
+  required List<String> channels,
+}) async => const {
+  'running': false,
+  'error': '手机端请作为客户端连接家庭空间',
+};
+
+Future<List<Map<String, dynamic>>> discoverLanHosts() async => const [];
+
+Stream<void> libraryChangedStream() => const Stream.empty();
 
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async {
   if (!_initialized) return null;

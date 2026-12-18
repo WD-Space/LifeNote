@@ -2,8 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/app_state.dart';
-import 'package:quanzi_flutter/screens/profile.dart';
+import 'package:lifenote/app_state.dart';
+import 'package:lifenote/screens/profile.dart';
 
 void main() {
   test('本机空间没有未读角标', () {

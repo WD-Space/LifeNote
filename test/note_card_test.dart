@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quanzi_flutter/models.dart';
-import 'package:quanzi_flutter/widgets/note_card.dart';
+import 'package:lifenote/models.dart';
+import 'package:lifenote/widgets/note_card.dart';
 
 Note _note({required String title, String status = 'approved'}) => Note.fromJson({
       'id': 'test',

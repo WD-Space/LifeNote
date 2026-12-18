@@ -9,8 +9,8 @@ import 'theme.dart';
 
 /// 全局滚动行为：消除 Web 端默认的蓝色 overscroll 光晕（一眼"网页套壳"的破绽），
 /// 并改用惯性/弹性滚动，贴近小红书式原生丝滑手感。
-class QuanziScrollBehavior extends ScrollBehavior {
-  const QuanziScrollBehavior();
+class LifeNoteScrollBehavior extends ScrollBehavior {
+  const LifeNoteScrollBehavior();
 
   @override
   Widget buildOverscrollIndicator(
@@ -29,7 +29,7 @@ class QuanziScrollBehavior extends ScrollBehavior {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   appState.step = 'loading';
-  runApp(const QuanziApp());
+  runApp(const LifeNoteApp());
   try {
     await initializeKv();
   } catch (_) {}
@@ -38,14 +38,19 @@ Future<void> main() async {
   try {
     await lb.initializeLocalBridge();
     await localNoteStore.load();
+    // 家庭空间客户端写入主机后，壳推送 qz-library-changed 事件，主机页面重新读盘。
+    lb.libraryChangedStream().listen((_) async {
+      await localNoteStore.load();
+      appState.refreshLibrary();
+    });
   } catch (_) {
     appState.showToast('本地空间加载失败，已进入临时模式');
   }
   appState.finishStartup();
 }
 
-class QuanziApp extends StatelessWidget {
-  const QuanziApp({super.key});
+class LifeNoteApp extends StatelessWidget {
+  const LifeNoteApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +62,7 @@ class QuanziApp extends StatelessWidget {
         themeMode: appState.themeMode,
         theme: _buildTheme(Brightness.light),
         darkTheme: _buildTheme(Brightness.dark),
-        scrollBehavior: const QuanziScrollBehavior(),
+        scrollBehavior: const LifeNoteScrollBehavior(),
         home: const DeviceFrame(child: AppShell()),
       ),
     );

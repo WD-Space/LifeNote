@@ -2,12 +2,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/app_state.dart';
-import 'package:quanzi_flutter/models.dart';
-import 'package:quanzi_flutter/screens/channel.dart';
-import 'package:quanzi_flutter/screens/feed_home.dart';
-import 'package:quanzi_flutter/widgets/media_collage.dart';
-import 'package:quanzi_flutter/widgets/media_library_grid.dart';
+import 'package:lifenote/app_state.dart';
+import 'package:lifenote/models.dart';
+import 'package:lifenote/screens/channel.dart';
+import 'package:lifenote/screens/feed_home.dart';
+import 'package:lifenote/widgets/media_collage.dart';
+import 'package:lifenote/widgets/media_library_grid.dart';
 
 void main() {
   test('时长格式化 mm:ss', () {

@@ -1,4 +1,4 @@
-/// Web 实现：运行时探测壳注入的 window.QuanziBridge。
+/// Web 实现：运行时探测壳注入的 window.LifeNoteBridge。
 /// 浏览器里该对象不存在 → available = false，全部方法安全降级。
 library;
 
@@ -9,10 +9,10 @@ import 'dart:js_interop';
 
 import 'local_bridge.dart';
 
-@JS('QuanziBridge')
+@JS('LifeNoteBridge')
 external _Bridge? get _qb;
 
-@JS('QuanziBridge')
+@JS('LifeNoteBridge')
 extension type _Bridge._(JSObject _) implements JSObject {
   external JSPromise<JSString> call(JSString method, JSString payloadJson);
 }
@@ -193,6 +193,49 @@ Future<Map<String, dynamic>> lanHostStatus() async {
     return {'running': false, 'error': e.toString()};
   }
 }
+
+Future<Map<String, dynamic>> rotateLanHostToken() async {
+  if (!available) return {'running': false, 'error': '本地桥不可用'};
+  try {
+    return await _call('lanHostRotateToken');
+  } catch (e) {
+    return {'running': false, 'error': e.toString()};
+  }
+}
+
+Future<Map<String, dynamic>> setLanShareScope({
+  required String mode,
+  required List<String> channels,
+}) async {
+  if (!available) return {'running': false, 'error': '本地桥不可用'};
+  try {
+    return await _call('lanHostSetScope', {
+      'mode': mode,
+      'channels': channels,
+    });
+  } catch (e) {
+    return {'running': false, 'error': e.toString()};
+  }
+}
+
+Future<List<Map<String, dynamic>>> discoverLanHosts() async {
+  if (!available) return const [];
+  try {
+    final res = await _call('lanDiscoverHosts');
+    final hosts = res['hosts'];
+    if (hosts is! List) return const [];
+    return hosts
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// 壳在局域网客户端写入主机后推送 qz-library-changed 事件。
+Stream<void> libraryChangedStream() =>
+    html.document.on['qz-library-changed'].map<void>((_) {});
 
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async {
   if (!available) return null;

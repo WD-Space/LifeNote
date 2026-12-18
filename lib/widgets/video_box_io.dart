@@ -1,4 +1,4 @@
-/// 原生端视频播放：本机 `quanzi://media/<ref>` 与 HTTP(S) 视频走 video_player。
+/// 原生端视频播放：本机 `lifenote://media/<ref>` 与 HTTP(S) 视频走 video_player。
 library;
 
 import 'dart:io';
@@ -9,7 +9,7 @@ import 'package:video_player/video_player.dart';
 import '../local/local_bridge.dart' as lb;
 import '../theme.dart';
 
-const String _localPrefix = 'quanzi://media/';
+const String _localPrefix = 'lifenote://media/';
 
 Widget buildVideoView(
   String url, {

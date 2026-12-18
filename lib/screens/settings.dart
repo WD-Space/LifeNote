@@ -41,7 +41,7 @@ class _SettingsState extends State<Settings> {
           Text('版本 1.0.0', style: TextStyle(fontSize: kFontXs, color: kSub)),
           SizedBox(height: kSpace3),
           Text(
-            '内容默认保存在本机；需要多设备共享时，在 Mac/NAS 上开启家庭空间，手机通过同一 Wi-Fi 连接。',
+            '内容默认保存在本机；需要多设备共享时，在一台 Mac 上开启家庭空间，手机或另一台 Mac 通过同一 Wi-Fi 连接。',
             style: TextStyle(fontSize: kFontXs, color: kSub, height: 1.7),
           ),
         ],
@@ -73,13 +73,13 @@ class _SettingsState extends State<Settings> {
                   QListTile(
                     icon: Icons.wifi_tethering_outlined,
                     title: '家庭 Wi-Fi 共享',
-                    value: '把本机空间开放给同一网络的设备',
+                    value: '把本机作为家庭主机开放给同一网络设备',
                     onTap: () => appState.push('lanShare'),
                   ),
                 QListTile(
                   icon: Icons.link_rounded,
                   title: '连接家庭空间',
-                  value: '从手机连接 Mac / NAS 主机',
+                  value: '连接 Mac 主机，或让本机作为主机',
                   onTap: () => appState.goTab('family'),
                 ),
                 QListTile(

@@ -6,7 +6,7 @@
 	<string>生活笔记需要发现同一 Wi-Fi 下的家庭空间设备。</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_quanzi._tcp</string>
+		<string>_lifenote._tcp</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>

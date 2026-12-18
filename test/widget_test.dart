@@ -3,15 +3,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/main.dart';
-import 'package:quanzi_flutter/app_shell.dart';
-import 'package:quanzi_flutter/app_state.dart';
+import 'package:lifenote/main.dart';
+import 'package:lifenote/app_shell.dart';
+import 'package:lifenote/app_state.dart';
 
 void main() {
   testWidgets('app boots and renders guest home',
       (WidgetTester tester) async {
     appState.init();
-    await tester.pumpWidget(const QuanziApp());
+    await tester.pumpWidget(const LifeNoteApp());
     await tester.pumpAndSettle();
     expect(find.text('搜索本机内容、话题'), findsOneWidget);
     expect(find.text('内容'), findsWidgets);
@@ -29,7 +29,7 @@ void main() {
     appState.init();
     HomeShell.sidebarVisible.value = true;
 
-    await tester.pumpWidget(const QuanziApp());
+    await tester.pumpWidget(const LifeNoteApp());
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('收起侧栏'), findsOneWidget);

@@ -2,9 +2,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/app_state.dart';
-import 'package:quanzi_flutter/models.dart';
-import 'package:quanzi_flutter/screens/publish.dart';
+import 'package:lifenote/app_state.dart';
+import 'package:lifenote/models.dart';
+import 'package:lifenote/screens/publish.dart';
 
 void main() {
   testWidgets('类型只有生活与网站，网站可上传介绍图片 / 视频', (WidgetTester tester) async {

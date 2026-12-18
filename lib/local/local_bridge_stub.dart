@@ -38,6 +38,18 @@ Future<Map<String, dynamic>> stopLanHost() async => {'running': false};
 
 Future<Map<String, dynamic>> lanHostStatus() async => {'running': false};
 
+Future<Map<String, dynamic>> rotateLanHostToken() async =>
+    {'running': false, 'error': '当前平台不支持局域网主机'};
+
+Future<Map<String, dynamic>> setLanShareScope({
+  required String mode,
+  required List<String> channels,
+}) async => {'running': false, 'error': '当前平台不支持局域网主机'};
+
+Future<List<Map<String, dynamic>>> discoverLanHosts() async => const [];
+
+Stream<void> libraryChangedStream() => const Stream.empty();
+
 Future<LocalMediaRef?> importMediaBytes(List<int> bytes, String name) async =>
     null;
 

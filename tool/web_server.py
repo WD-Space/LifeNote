@@ -71,7 +71,7 @@ def _preload():
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "quanzi-static/1.0"
+    server_version = "lifenote-static/1.0"
 
     def log_message(self, fmt, *args):  # 安静一些的日志
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))

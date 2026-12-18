@@ -134,7 +134,7 @@ class _ImageLightboxState extends State<_ImageLightbox> {
   }
 }
 
-/// 大图：本机 quanzi:// 走桥字节（Image.memory），网络图走 Image.network。
+/// 大图：本机 lifenote:// 走桥字节（Image.memory），网络图走 Image.network。
 class _LightboxImage extends StatefulWidget {
   final String url;
   final int cacheW;

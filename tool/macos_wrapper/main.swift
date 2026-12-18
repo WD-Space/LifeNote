@@ -10,13 +10,13 @@ import Darwin
 
 /// 本地资源 scheme：把 site_publish 当成站点根目录，避开 file:// 的资源限制。
 /// 仅用于离线演示（QZ_LOCAL=1）；默认桌面壳加载线上正式域名，云登录才可用。
-/// 另服务本地媒体：quanzi://media/<ref> → Application Support/Quanzi/media/<ref>。
+/// 另服务本地媒体：lifenote://media/<ref> → Application Support/LifeNote/media/<ref>。
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     private let root: URL
-    /// 单机媒体目录（Application Support/Quanzi/media），壳启动时创建。
+    /// 单机媒体目录（Application Support/LifeNote/media），壳启动时创建。
     static var mediaDir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Quanzi/media", isDirectory: true)
+        return base.appendingPathComponent("LifeNote/media", isDirectory: true)
     }()
 
     init(root: URL) {
@@ -30,8 +30,8 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
 
-        // 单机媒体：quanzi://media/<ref> 直读本地磁盘，图片/视频组件零改动。
-        // 注意：壳默认加载 https 线上地址，页面以 https 源跑，fetch quanzi://
+        // 单机媒体：lifenote://media/<ref> 直读本地磁盘，图片/视频组件零改动。
+        // 注意：壳默认加载 https 线上地址，页面以 https 源跑，fetch lifenote://
         // 属跨源——必须带 Access-Control-Allow-Origin，否则图片回显全被浏览器拦。
         if url.host == "media" {
             let name = url.lastPathComponent
@@ -132,7 +132,7 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 
     private static func error(_ code: Int) -> NSError {
-        NSError(domain: "QuanziLocalScheme", code: code, userInfo: [
+        NSError(domain: "LifeNoteLocalScheme", code: code, userInfo: [
             NSLocalizedDescriptionKey: "本地资源不存在"
         ])
     }
@@ -170,20 +170,26 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
-/// 单机模式本地桥：JS 侧 window.QuanziBridge.call(method, payloadJson)
+/// 单机模式本地桥：JS 侧 window.LifeNoteBridge.call(method, payloadJson)
 /// → 本类收到消息 → 执行 → __qzDeliver 回传 JSON。
 /// 提供：选文件（NSOpenPanel，拷贝进本地媒体目录）、笔记 JSON 原子读写、
 /// 媒体字节读取（发件箱补传云端用）、网络状态。
 final class BridgeMediator: NSObject, WKScriptMessageHandler {
     static let notesFile = FileManager.default.urls(
         for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Quanzi/notes.json")
+        .appendingPathComponent("LifeNote/notes.json")
     static let draftFile = FileManager.default.urls(
         for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Quanzi/draft.json")
+        .appendingPathComponent("LifeNote/draft.json")
     static let libraryDB = FileManager.default.urls(
         for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Quanzi/library.sqlite")
+        .appendingPathComponent("LifeNote/library.sqlite")
+    static let lanTokenFile = FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("LifeNote/lan_token.txt")
+    static let lanScopeFile = FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("LifeNote/lan_scope.json")
     static let mediaDir = LocalSchemeHandler.mediaDir
 
     weak var webView: WKWebView?
@@ -192,17 +198,27 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
     private let aiRequestLock = NSLock()
     private var aiTasks: [String: URLSessionDataTask] = [:]
     private var aiCancelledIds: Set<String> = []
+    private let lanDiscovery = LanDiscovery()
 
-    private lazy var lanHost = LocalHostServer(mediaDir: Self.mediaDir) {
-        try? Self.readLibraryJSON()
-    } jsonWriter: { json in
-        do {
-            try Self.writeLibraryJSON(json)
-            return true
-        } catch {
-            return false
-        }
-    }
+    private lazy var lanHost: LocalHostServer = {
+        LocalHostServer(
+            mediaDir: Self.mediaDir,
+            tokenFile: Self.lanTokenFile,
+            scopeFile: Self.lanScopeFile,
+            jsonProvider: { try? Self.readLibraryJSON() },
+            jsonWriter: { json in
+                do {
+                    try Self.writeLibraryJSON(json)
+                    return true
+                } catch {
+                    return false
+                }
+            },
+            onLibraryChanged: { [weak self] in
+                self?.notifyLibraryChanged()
+            }
+        )
+    }()
 
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
@@ -248,6 +264,12 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             deliver(id: id, result: lanHost.status())
         case "lanHostStatus":
             deliver(id: id, result: lanHost.status())
+        case "lanHostRotateToken":
+            rotateLanHostToken(id: id)
+        case "lanHostSetScope":
+            setLanHostScope(id: id, payload: payload)
+        case "lanDiscoverHosts":
+            discoverLanHosts(id: id)
         case "netStatus":
             deliver(id: id, result: ["online": AppDelegate.isOnline])
         case "httpRequest":
@@ -533,7 +555,7 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
     // MARK: - 视频抽帧（发布页封面设置）
 
     /// 从本地视频均匀抽 N 帧 JPEG base64（1~9 帧，缩略边 360px），供「设置封面」用。
-    /// 全部走原生 AVFoundation，绕开 WKWebView 无法解 quanzi:// 视频的限制。
+    /// 全部走原生 AVFoundation，绕开 WKWebView 无法解 lifenote:// 视频的限制。
     private func videoFrames(_ payload: [String: Any]) -> [String: Any] {
         let ref = (payload["ref"] as? String) ?? ""
         guard isValidRef(ref) else { return ["error": "非法引用"] }
@@ -603,7 +625,7 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         try FileManager.default.createDirectory(at: libraryDB.deletingLastPathComponent(), withIntermediateDirectories: true)
         var handle: OpaquePointer?
         guard sqlite3_open(libraryDB.path, &handle) == SQLITE_OK, let db = handle else {
-            throw NSError(domain: "QuanziSQLite", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法打开本机数据库"])
+            throw NSError(domain: "LifeNoteSQLite", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法打开本机数据库"])
         }
         defer { sqlite3_close(db) }
         let schema = """
@@ -679,7 +701,7 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         CREATE INDEX IF NOT EXISTS idx_post_attachments_post ON post_attachments(post_id, position);
         """
         guard sqlite3_exec(db, schema, nil, nil, nil) == SQLITE_OK else {
-            throw NSError(domain: "QuanziSQLite", code: 2, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
+            throw NSError(domain: "LifeNoteSQLite", code: 2, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
         }
         return try body(db)
     }
@@ -689,7 +711,7 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
             guard sqlite3_prepare_v2(db, "SELECT payload FROM library_state WHERE id=1", -1, &statement, nil) == SQLITE_OK else {
-                throw NSError(domain: "QuanziSQLite", code: 3, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
+                throw NSError(domain: "LifeNoteSQLite", code: 3, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
             }
             guard sqlite3_step(statement) == SQLITE_ROW,
                   let text = sqlite3_column_text(statement, 0) else { return nil }
@@ -701,28 +723,28 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data),
               let root = object as? [String: Any] else {
-            throw NSError(domain: "QuanziSQLite", code: 4, userInfo: [NSLocalizedDescriptionKey: "笔记 JSON 格式无效"])
+            throw NSError(domain: "LifeNoteSQLite", code: 4, userInfo: [NSLocalizedDescriptionKey: "笔记 JSON 格式无效"])
         }
         try withLibraryDB { db in
             guard sqlite3_exec(db, "BEGIN IMMEDIATE TRANSACTION", nil, nil, nil) == SQLITE_OK else {
-                throw NSError(domain: "QuanziSQLite", code: 5, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
+                throw NSError(domain: "LifeNoteSQLite", code: 5, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
             }
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
             let sql = "INSERT INTO library_state(id,payload,updated_at) VALUES(1,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at"
             guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
                 sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
-                throw NSError(domain: "QuanziSQLite", code: 6, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
+                throw NSError(domain: "LifeNoteSQLite", code: 6, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
             }
             let bindResult = json.withCString { sqlite3_bind_text(statement, 1, $0, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) }
             guard bindResult == SQLITE_OK, sqlite3_step(statement) == SQLITE_DONE else {
                 sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
-                throw NSError(domain: "QuanziSQLite", code: 7, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
+                throw NSError(domain: "LifeNoteSQLite", code: 7, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
             }
             do {
                 try replaceNormalizedTables(db, root: root)
                 guard sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
-                    throw NSError(domain: "QuanziSQLite", code: 8, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
+                    throw NSError(domain: "LifeNoteSQLite", code: 8, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))])
                 }
             } catch {
                 sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
@@ -771,7 +793,7 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
     }
 
     private static func sqliteError(_ db: OpaquePointer, code: Int, message: String) -> NSError {
-        NSError(domain: "QuanziSQLite", code: code, userInfo: [
+        NSError(domain: "LifeNoteSQLite", code: code, userInfo: [
             NSLocalizedDescriptionKey: "\(message)：\(String(cString: sqlite3_errmsg(db)))"
         ])
     }
@@ -940,6 +962,39 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
         }
     }
 
+    private func rotateLanHostToken(id: String) {
+        lanHost.rotateToken { [weak self] result in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let value): self.deliver(id: id, result: value)
+                case .failure(let error): self.deliver(id: id, result: ["error": "令牌生成失败: \(error.localizedDescription)"])
+                }
+            }
+        }
+    }
+
+    private func discoverLanHosts(id: String) {
+        lanDiscovery.discover { [weak self] hosts in
+            self?.deliver(id: id, result: ["hosts": hosts])
+        }
+    }
+
+    private func setLanHostScope(id: String, payload: [String: Any]) {
+        let mode = (payload["mode"] as? String) == "channels" ? "channels" : "all"
+        let channels = (payload["channels"] as? [Any] ?? []).compactMap { $0 as? String }
+        deliver(id: id, result: lanHost.setScope(mode: mode, channels: channels))
+    }
+
+    /// 远程发布写入本机空间后通知 Web 页面重新读取，避免主屏幕停留在旧列表。
+    private func notifyLibraryChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(
+                "window.__qzLibraryChanged && window.__qzLibraryChanged()",
+                completionHandler: nil)
+        }
+    }
+
     /// ref 只允许 [0-9a-z_.]，防路径穿越。
     private func isValidRef(_ ref: String) -> Bool {
         !ref.isEmpty && ref.count <= 128 &&
@@ -1076,28 +1131,104 @@ final class BridgeMediator: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// 家庭 Wi-Fi 主机：用户在设置页主动开启后才监听端口。
-/// 允许受令牌保护的文字/链接发布；媒体上传仍不开放，避免大文件和多设备并发破坏本机真源。
+/// 家庭 Wi-Fi 主机：用户在家庭页主动开启后才监听端口。
+/// 允许受令牌保护的文字/链接与媒体发布；令牌持久化，可重新生成失效。
 final class LocalHostServer {
     /// 传输单个图片的上限。请求先经过长度校验，超限立即断开，避免无界内存占用。
     private static let maxRequestBodyBytes = 16 * 1024 * 1024
-    private let queue = DispatchQueue(label: "quanzi.lan-host")
+    /// 固定端口让主机重启后客户端仍能复用保存的地址；仅用户主动开启共享时才监听。
+    private static let preferredPort: UInt16 = 49152
+    private let queue = DispatchQueue(label: "lifenote.lan-host")
     private let mediaDir: URL
+    private let tokenFile: URL
+    private let scopeFile: URL
     private let jsonProvider: () -> String?
     private let jsonWriter: (String) -> Bool
+    private let onLibraryChanged: () -> Void
     private var listener: NWListener?
     private var bonjourService: NetService?
+    private var scopeMode = "all"
+    private var scopeChannels: [String] = []
     private(set) var token: String?
     private(set) var port: UInt16?
 
-    init(mediaDir: URL, jsonProvider: @escaping () -> String?,
-         jsonWriter: @escaping (String) -> Bool) {
+    init(mediaDir: URL, tokenFile: URL, scopeFile: URL,
+         jsonProvider: @escaping () -> String?,
+         jsonWriter: @escaping (String) -> Bool,
+         onLibraryChanged: @escaping () -> Void = {}) {
         self.mediaDir = mediaDir
+        self.tokenFile = tokenFile
+        self.scopeFile = scopeFile
         self.jsonProvider = jsonProvider
         self.jsonWriter = jsonWriter
+        self.onLibraryChanged = onLibraryChanged
+        loadScope()
     }
 
     var isRunning: Bool { listener != nil && port != nil }
+
+    private func loadScope() {
+        guard let data = try? Data(contentsOf: scopeFile),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return
+        }
+        scopeMode = (object["mode"] as? String) == "channels" ? "channels" : "all"
+        scopeChannels = (object["channels"] as? [Any] ?? []).compactMap { $0 as? String }
+    }
+
+    private func persistScope() {
+        let object: [String: Any] = ["mode": scopeMode, "channels": scopeChannels]
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+        let dir = scopeFile.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: scopeFile, options: .atomic)
+    }
+
+    func setScope(mode: String, channels: [String]) -> [String: Any] {
+        scopeMode = mode == "channels" ? "channels" : "all"
+        scopeChannels = Array(Set(channels.filter { !$0.isEmpty })).sorted()
+        persistScope()
+        return status()
+    }
+
+    private func noteChannelId(_ note: [String: Any]) -> String {
+        (note["channelId"] as? String) ?? ""
+    }
+
+    private func sharedNotes(_ notes: [[String: Any]]) -> [[String: Any]] {
+        if scopeMode == "all" { return notes }
+        return notes.filter { scopeChannels.contains(noteChannelId($0)) }
+    }
+
+    private func sharedChannels(_ channels: [[String: Any]]) -> [[String: Any]] {
+        if scopeMode == "all" { return channels }
+        return channels.filter { scopeChannels.contains(($0["id"] as? String) ?? "") }
+    }
+
+    /// 令牌持久化到应用私有目录，避免每次开启共享都让所有设备重新配对。
+    private func loadOrCreateToken() -> String {
+        if let raw = try? String(contentsOf: tokenFile, encoding: .utf8) {
+            let saved = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !saved.isEmpty { return saved }
+        }
+        let fresh = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let dir = tokenFile.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? Data(fresh.utf8).write(to: tokenFile, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenFile.path)
+        return fresh
+    }
+
+    func rotateToken(completion: @escaping (Result<[String: Any], Error>) -> Void) {
+        let wasRunning = isRunning
+        stop()
+        try? FileManager.default.removeItem(at: tokenFile)
+        if wasRunning {
+            start(completion: completion)
+        } else {
+            completion(.success(status()))
+        }
+    }
 
     func start(completion: @escaping (Result<[String: Any], Error>) -> Void) {
         if isRunning {
@@ -1105,8 +1236,9 @@ final class LocalHostServer {
             return
         }
         do {
-            let newListener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: 0)!)
-            let newToken = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            let newListener = try NWListener(
+                using: .tcp, on: NWEndpoint.Port(rawValue: Self.preferredPort)!)
+            let newToken = loadOrCreateToken()
             token = newToken
             newListener.stateUpdateHandler = { [weak self] state in
                 guard let self else { return }
@@ -1152,14 +1284,16 @@ final class LocalHostServer {
             "port": port ?? 0,
             "token": token ?? "",
             "bonjour": bonjourService != nil,
-            "addresses": Self.localIPv4Addresses()
+            "addresses": Self.localIPv4Addresses(),
+            "scopeMode": scopeMode,
+            "scopeChannels": scopeChannels
         ]
     }
 
     private func publishBonjour(port: UInt16) {
         stopBonjour()
         let service = NetService(
-            domain: "local.", type: "_quanzi._tcp.", name: "生活笔记", port: Int32(port))
+            domain: "local.", type: "_lifenote._tcp.", name: "生活笔记", port: Int32(port))
         service.includesPeerToPeer = true
         let txt: [String: Data] = [
             "name": Data("生活笔记".utf8),
@@ -1231,7 +1365,7 @@ final class LocalHostServer {
     private func receiveUpload(_ connection: NWConnection, header: Data,
                                initialBody: Data, expectedBytes: Int) {
         let temp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("quanzi-upload-\(UUID().uuidString).tmp")
+            .appendingPathComponent("lifenote-upload-\(UUID().uuidString).tmp")
         var hasher = SHA256()
         hasher.update(data: initialBody)
         do {
@@ -1405,7 +1539,7 @@ final class LocalHostServer {
         }
         let path = parts[1].split(separator: "?", maxSplits: 1).first.map(String.init) ?? "/"
         if path == "/api/v1/health" {
-            return jsonResponse(["ok": true, "service": "quanzi-lan", "auth": "bearer"])
+            return jsonResponse(["ok": true, "service": "lifenote-lan", "auth": "bearer"])
         }
         guard let token, authorization == "Bearer \(token)" else {
             return jsonResponse(["error": "需要配对令牌"], status: 401, extra: ["WWW-Authenticate": "Bearer"])
@@ -1455,6 +1589,10 @@ final class LocalHostServer {
                   title.count <= 120, content.count <= 10000 else {
                 return jsonResponse(["error": "标题或正文为空，或超过长度限制"], status: 422)
             }
+            let postedChannelId = (payload["channelId"] as? String ?? "")
+            if scopeMode == "channels" && !scopeChannels.contains(postedChannelId) {
+                return jsonResponse(["error": "只能发布到已共享的频道"], status: 403)
+            }
             let safeMediaRows = mediaRows.filter { row in
                 guard let ref = row["ref"] as? String, Self.isValidRef(ref) else { return false }
                 return FileManager.default.fileExists(atPath: mediaDir.appendingPathComponent(ref).path)
@@ -1472,7 +1610,7 @@ final class LocalHostServer {
                     ? (payload["kind"] as? String ?? "thought") : "thought",
                 "title": title,
                 "content": content,
-                "tags": [],
+                "tags": (payload["tags"] as? [Any] ?? []).compactMap { $0 as? String },
                 "attachments": [],
                 "createdAt": ISO8601DateFormatter().string(from: Date()),
                 "updatedAt": ISO8601DateFormatter().string(from: Date()),
@@ -1486,8 +1624,8 @@ final class LocalHostServer {
                 "commentsCount": 0,
                 "pendingCloud": false
             ]
-            if let channelID = payload["channelId"] as? String, !channelID.isEmpty {
-                note["channelId"] = channelID
+            if !postedChannelId.isEmpty {
+                note["channelId"] = postedChannelId
             }
             if let audio = payload["audioRef"] as? String, Self.isValidRef(audio),
                FileManager.default.fileExists(atPath: mediaDir.appendingPathComponent(audio).path) {
@@ -1502,6 +1640,7 @@ final class LocalHostServer {
                   let json = String(data: encoded, encoding: .utf8), jsonWriter(json) else {
                 return jsonResponse(["error": "本机空间写入失败"], status: 503)
             }
+            onLibraryChanged()
             return jsonResponse(["note": note], status: 201)
         }
         if path == "/api/v1/space" || path == "/api/v1/posts" {
@@ -1509,11 +1648,13 @@ final class LocalHostServer {
                   let root = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
                 return jsonResponse(["error": "本机空间暂不可读"], status: 503)
             }
+            let allNotes = root["notes"] as? [[String: Any]] ?? []
+            let allChannels = root["channels"] as? [[String: Any]] ?? []
+            let notes = sharedNotes(allNotes)
+            let channels = sharedChannels(allChannels)
             if path == "/api/v1/posts" {
-                return jsonResponse(["notes": root["notes"] ?? [], "channels": root["channels"] ?? []])
+                return jsonResponse(["notes": notes, "channels": channels])
             }
-            let notes = root["notes"] as? [Any] ?? []
-            let channels = root["channels"] as? [Any] ?? []
             return jsonResponse(["name": "生活笔记", "postCount": notes.count, "channelCount": channels.count])
         }
         if path.hasPrefix("/api/v1/media/") {
@@ -1571,7 +1712,7 @@ final class LocalHostServer {
 
     private func response(status: Int, mime: String, body: Data,
                           extra: [String: String] = [:]) -> Data {
-        let phrases = [200: "OK", 206: "Partial Content", 304: "Not Modified", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed", 503: "Service Unavailable"]
+        let phrases = [200: "OK", 206: "Partial Content", 304: "Not Modified", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large", 415: "Unsupported Media Type", 422: "Unprocessable Entity", 503: "Service Unavailable"]
         var headers = [
             "Content-Type": mime,
             "Content-Length": String(body.count),
@@ -1658,6 +1799,90 @@ final class ShellUIDelegate: NSObject, WKUIDelegate {
 
 }
 
+/// 局域网主机发现：在 Mac 壳内用 Bonjour 搜索 `_lifenote._tcp` 并解析 IPv4。
+/// WKWebView 里的 Web 构建没有 dart:io，无法自己跑 mDNS，所以走原生桥。
+final class LanDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+    private let browser = NetServiceBrowser()
+    private var services: [NetService] = []
+    private var hosts: [[String: Any]] = []
+    private var seen = Set<String>()
+    private var completion: (([[String: Any]]) -> Void)?
+    private var timeoutWork: DispatchWorkItem?
+
+    func discover(timeout seconds: TimeInterval = 2.5,
+                  completion: @escaping ([[String: Any]]) -> Void) {
+        self.completion = completion
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.browser.delegate = self
+            self.browser.searchForServices(ofType: "_lifenote._tcp.", inDomain: "local.")
+            let work = DispatchWorkItem { [weak self] in self?.finish() }
+            self.timeoutWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        }
+    }
+
+    private func finish() {
+        guard completion != nil else { return }
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        browser.stop()
+        for service in services { service.stop() }
+        services.removeAll()
+        let result = hosts
+        let done = completion
+        completion = nil
+        DispatchQueue.main.async { done?(result) }
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService,
+                           moreComing: Bool) {
+        services.append(service)
+        service.delegate = self
+        service.schedule(in: .main, forMode: .common)
+        service.resolve(withTimeout: 2.0)
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        guard let host = Self.ipv4(from: sender.addresses), sender.port > 0 else { return }
+        let key = "\(host):\(sender.port)"
+        guard !seen.contains(key) else { return }
+        seen.insert(key)
+        hosts.append([
+            "name": sender.name,
+            "host": host,
+            "port": sender.port
+        ])
+    }
+
+    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {}
+
+    func netServiceBrowser(_ browser: NetServiceBrowser,
+                           didNotSearch errorDict: [String: NSNumber]) {
+        finish()
+    }
+
+    private static func ipv4(from addresses: [Data]?) -> String? {
+        guard let addresses else { return nil }
+        for data in addresses {
+            let ip: String? = data.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return nil }
+                let sa = base.assumingMemoryBound(to: sockaddr.self)
+                guard Int32(sa.pointee.sa_family) == AF_INET else { return nil }
+                let sin = base.assumingMemoryBound(to: sockaddr_in.self)
+                var addr = sin.pointee.sin_addr
+                var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                guard inet_ntop(AF_INET, &addr, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil else {
+                    return nil
+                }
+                return String(cString: buffer)
+            }
+            if let ip { return ip }
+        }
+        return nil
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
@@ -1667,19 +1892,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let mediator = BridgeMediator()
 
     /// 默认加载随 App 打包的本地页面：代码改完重新打包就能看到，离线也能用。
-    private static let localURL = "quanzi://local/index.html"
+    private static let localURL = "lifenote://local/index.html"
     /// 线上正式域名：唯一被云端 CORS 与 OAuth 中转放行的来源。
     /// 需要验证码 / 微信 / WorkBuddy 云登录时，用 QZ_ONLINE=1 启动壳。
     private static let onlineURL =
         "https://2117573896260444160.app.workbuddy.host/?sharecode=GWQTTDIO2P"
 
+    /// 旧数据目录 Application Support/Quanzi 首次迁移到 LifeNote。
+    /// 目标目录已存在时不动旧目录（当作备份保留），避免合并冲突。
+    static func migrateLegacyDataDir() {
+        let fm = FileManager.default
+        guard let base = fm.urls(for: .applicationSupportDirectory,
+                                 in: .userDomainMask).first else { return }
+        let legacy = base.appendingPathComponent("Quanzi", isDirectory: true)
+        let target = base.appendingPathComponent("LifeNote", isDirectory: true)
+        guard fm.fileExists(atPath: legacy.path),
+              !fm.fileExists(atPath: target.path) else { return }
+        do {
+            try fm.moveItem(at: legacy, to: target)
+        } catch {
+            // 跨卷等场景 moveItem 失败时退回逐项复制。
+            try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+            if let items = try? fm.contentsOfDirectory(
+                at: legacy, includingPropertiesForKeys: nil) {
+                for item in items {
+                    let dest = target.appendingPathComponent(item.lastPathComponent)
+                    if !fm.fileExists(atPath: dest.path) {
+                        try? fm.copyItem(at: item, to: dest)
+                    }
+                }
+            }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 改名前数据在 Application Support/Quanzi，首次启动原子迁移到 LifeNote，
+        // 旧目录随之消失；两个目录都存在时保留两者，避免误删。
+        AppDelegate.migrateLegacyDataDir()
         buildMainMenu()
 
         let root = Bundle.main.resourceURL!
             .appendingPathComponent("site_publish", isDirectory: true)
 
-        // 单机目录：Application Support/Quanzi/{notes.json, media/}
+        // 单机目录：Application Support/LifeNote/{notes.json, media/}
         try? FileManager.default.createDirectory(
             at: BridgeMediator.mediaDir, withIntermediateDirectories: true)
         // 旧数据里的 HEIC 等转成 JPEG（引用名不变，老笔记直接恢复显示）
@@ -1688,17 +1943,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(
             LocalSchemeHandler(root: root),
-            forURLScheme: "quanzi"
+            forURLScheme: "lifenote"
         )
         config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
 
-        // 本地桥 shim：定义 window.QuanziBridge（存在 = 原生壳，浏览器端无此对象）。
+        // 本地桥 shim：定义 window.LifeNoteBridge（存在 = 原生壳，浏览器端无此对象）。
         let shim = """
         (function() {
-          if (window.QuanziBridge) return;
+          if (window.LifeNoteBridge) return;
           window.__qzSeq = 0;
           window.__qzCb = {};
-          window.QuanziBridge = {
+          window.LifeNoteBridge = {
             available: true,
             call: function(method, payloadJson) {
               return new Promise(function(resolve, reject) {
@@ -1707,7 +1962,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   if (window.__qzCb[id]) { delete window.__qzCb[id]; reject(new Error('bridge timeout')); }
                 }, 60000);
                 window.__qzCb[id] = { resolve: resolve, reject: reject, timer: timer };
-                window.webkit.messageHandlers.quanziBridge.postMessage(
+                window.webkit.messageHandlers.lifeNoteBridge.postMessage(
                   JSON.stringify({ id: id, method: method, payload: payloadJson }));
               });
             }
@@ -1720,6 +1975,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           };
           window.__qzNet = function(online) {
             document.dispatchEvent(new CustomEvent('qz-net', { detail: online }));
+          };
+          window.__qzLibraryChanged = function() {
+            document.dispatchEvent(new CustomEvent('qz-library-changed'));
           };
         })();
         """
@@ -1743,7 +2001,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         """
         config.userContentController.addUserScript(
             WKUserScript(source: swReset, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        config.userContentController.add(mediator, name: "quanziBridge")
+        config.userContentController.add(mediator, name: "lifeNoteBridge")
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.autoresizingMask = [.width, .height]
@@ -1788,7 +2046,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                            completionHandler: nil)
             }
         }
-        monitor.start(queue: DispatchQueue(label: "quanzi.net"))
+        monitor.start(queue: DispatchQueue(label: "lifenote.net"))
     }
 
     /// Cmd+C / Cmd+V / Cmd+A 靠系统主菜单派发到第一响应者（WKWebView 内的输入框）。

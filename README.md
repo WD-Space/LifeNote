@@ -1,6 +1,6 @@
 # DailyNote（生活笔记）
 
-本地优先的私人内容空间：照片、视频和文字整理成内容流，按频道沉淀；可由 Mac/NAS 托管家庭空间，同一 Wi-Fi 下多设备访问。云端是可选能力，不是前置条件。
+本地优先的私人内容空间：照片、视频和文字整理成内容流，按频道沉淀；可由 Mac 托管家庭空间（NAS 主机形态后续支持），同一 Wi-Fi 下多设备访问。云端是可选能力，不是前置条件。
 
 - 产品定位与阶段规划：[PRODUCT_DIRECTION.md](PRODUCT_DIRECTION.md)
 - 数据模型、目录格式与 API：[ARCHITECTURE.md](ARCHITECTURE.md)
@@ -8,14 +8,14 @@
 ## 目录
 
 ```
-lib/             Flutter 应用代码（包名仍为 quanzi_flutter）
+lib/             Flutter 应用代码（Dart 包名 lifenote）
 tool/            构建、打包、校验脚本
 test/            单元与 widget 测试
 macos/ios/...    各平台工程
 web/             Web 构建入口
 ```
 
-本机空间数据保存在 `~/Library/Application Support/Quanzi/`，不随 App 升级或重装删除。
+本机空间数据保存在 `~/Library/Application Support/LifeNote/`，不随 App 升级或重装删除。
 
 ## 常用命令
 

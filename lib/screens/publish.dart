@@ -55,7 +55,7 @@ class _PublishState extends State<Publish> {
   /// 视频抽帧缓存（按媒体项缓存，拖拽排序后仍对应同一视频）。
   final Map<_MediaItem, List<List<int>>> _frameCache = {};
 
-  /// 保存目标：local 本机空间 / lan 家庭空间（Mac/NAS）。不再有云端广场。
+  /// 保存目标：local 本机空间 / lan 家庭空间（Mac 主机）。不再有云端广场。
   String _scope = 'local';
   String? _channelId;
   String? _audioRef;
@@ -925,7 +925,7 @@ class _PublishState extends State<Publish> {
       (result['error']?.toString().contains('SocketException') ?? false) ||
       (result['error']?.toString().contains('连接') ?? false);
 
-  /// 发布到家庭空间：逐个上传媒体到 Mac/NAS，再写一条主机笔记。
+  /// 发布到家庭空间：逐个上传媒体到 Mac 主机，再写一条主机笔记。
   Future<void> _submitLan() async {
     final session = LanSession.instance;
     if (!session.connected) {

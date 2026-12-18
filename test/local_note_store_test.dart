@@ -1,8 +1,8 @@
 // 本机笔记仓库测试：JSON 往返、Note 映射、删除与媒体生命周期。
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/local/local_note_store.dart';
-import 'package:quanzi_flutter/models.dart';
+import 'package:lifenote/local/local_note_store.dart';
+import 'package:lifenote/models.dart';
 
 void main() {
   LocalNote mockNote(String id) => LocalNote(
@@ -125,15 +125,15 @@ void main() {
     expect(restored.unreferencedMediaRefs, store.unreferencedMediaRefs);
   });
 
-  test('toNote：quanzi://media 地址与字段映射', () {
+  test('toNote：lifenote://media 地址与字段映射', () {
     final n = LocalNoteStore.toNote(mockNote('l_1'), authorName: '胡卫东');
     expect(n.id, 'l_1');
     expect(n.title, '周末的湖边');
     expect(n.authorName, '胡卫东');
-    expect(n.coverUrl, 'quanzi://media/a1b2c3d4e5f6.jpg');
+    expect(n.coverUrl, 'lifenote://media/a1b2c3d4e5f6.jpg');
     expect(n.mediaPaths, [
-      'quanzi://media/a1b2c3d4e5f6.jpg',
-      'quanzi://media/b1b2c3d4e5f6.mp4',
+      'lifenote://media/a1b2c3d4e5f6.jpg',
+      'lifenote://media/b1b2c3d4e5f6.mp4',
     ]);
     expect(n.mediaUrls, n.mediaPaths);
     expect(n.coverWidth, 1080);

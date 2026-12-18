@@ -1,8 +1,8 @@
-/// 单机模式本地桥：与 macOS 壳（WKWebView 注入的 window.QuanziBridge）通信。
+/// 单机模式本地桥：与 macOS 壳（WKWebView 注入的 window.LifeNoteBridge）通信。
 /// 壳内运行时可用（选文件/读写本地笔记/读媒体/网络状态）；浏览器端恒不可用。
 ///
 /// 壳与浏览器跑同一个 Web 构建，编译期无法区分，故 Web 实现运行时探测
-/// `window.QuanziBridge`；非 Web 平台走 stub（VM 测试）。
+/// `window.LifeNoteBridge`；非 Web 平台走 stub（VM 测试）。
 library;
 
 import 'local_bridge_stub.dart'
@@ -12,7 +12,7 @@ import 'local_bridge_stub.dart'
 
 /// 一次本地导入的媒体引用（文件已拷贝进壳的媒体目录）。
 class LocalMediaRef {
-  /// 媒体文件名（内容 hash + 扩展名），访问地址为 `quanzi://media/<ref>`。
+  /// 媒体文件名（内容 hash + 扩展名），访问地址为 `lifenote://media/<ref>`。
   final String ref;
   final String name;
   final String contentType;
@@ -51,7 +51,7 @@ class LocalMediaRef {
   );
 
   /// 本地访问地址（LocalSchemeHandler 服务，图片组件零改动）。
-  String get url => 'quanzi://media/$ref';
+  String get url => 'lifenote://media/$ref';
 
   String get sizeText {
     final mb = sizeBytes / (1024 * 1024);
@@ -63,7 +63,7 @@ class LocalMediaRef {
 /// 是否运行在带本地桥的壳里（单机能力可用）。
 bool get localBridgeAvailable => impl.available;
 
-/// 当前设备能否作为家庭空间主机（Mac/NAS 壳可以，手机不可以）。
+/// 当前设备能否作为家庭空间主机（Mac 壳可以，手机不可以；NAS 形态后续支持）。
 bool get lanHostAvailable => impl.lanHostAvailable;
 
 /// 原生端激活本机空间（手机落盘）。Web / 测试环境安全空转。
@@ -122,6 +122,23 @@ Future<Map<String, dynamic>> startLanHost() => impl.startLanHost();
 Future<Map<String, dynamic>> stopLanHost() => impl.stopLanHost();
 
 Future<Map<String, dynamic>> lanHostStatus() => impl.lanHostStatus();
+
+/// 重新生成主机访问令牌（已连接设备需要重新配对）。
+Future<Map<String, dynamic>> rotateLanHostToken() =>
+    impl.rotateLanHostToken();
+
+/// 设置家庭空间共享范围：mode = all | channels；channels 为共享频道 id 列表。
+Future<Map<String, dynamic>> setLanShareScope({
+  required String mode,
+  required List<String> channels,
+}) => impl.setLanShareScope(mode: mode, channels: channels);
+
+/// 通过 Mac 壳原生 Bonjour 搜索家庭主机；其他环境返回空列表。
+Future<List<Map<String, dynamic>>> discoverLanHosts() =>
+    impl.discoverLanHosts();
+
+/// 主机收到远程发布后推送的刷新事件（仅壳内可用，其他端为空流）。
+Stream<void> libraryChangedStream() => impl.libraryChangedStream();
 
 /// 字节直接落盘进本机媒体目录（如文字成图生成的 PNG）。
 /// 返回引用；失败 null。

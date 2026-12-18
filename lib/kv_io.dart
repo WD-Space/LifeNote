@@ -14,7 +14,7 @@ Timer? _saveTimer;
 Future<void> initializeKv() async {
   try {
     final root = await getApplicationSupportDirectory();
-    final dir = Directory('${root.path}/Quanzi');
+    final dir = Directory('${root.path}/LifeNote');
     await dir.create(recursive: true);
     final file = File('${dir.path}/kv.json');
     _file = file;

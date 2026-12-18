@@ -2,9 +2,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/app_state.dart';
-import 'package:quanzi_flutter/screens/publish.dart';
-import 'package:quanzi_flutter/widgets/text_card_canvas.dart';
+import 'package:lifenote/app_state.dart';
+import 'package:lifenote/screens/publish.dart';
+import 'package:lifenote/widgets/text_card_canvas.dart';
 
 void main() {
   testWidgets('浏览器环境（无本地桥）不显示「仅本机」范围选择', (WidgetTester tester) async {

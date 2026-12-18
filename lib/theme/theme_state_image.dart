@@ -67,7 +67,7 @@ class QStateView extends StatelessWidget {
 
 /// 图片：加载骨架占位 → 淡入 → 失败回退（渐变 / 自定义）。
 ///
-/// 网络图走 Image.network；`quanzi://media/` 本机图走 JS 桥读字节 +
+/// 网络图走 Image.network；`lifenote://media/` 本机图走 JS 桥读字节 +
 /// Image.memory——Flutter Web(CanvasKit) 的 JS 层 fetch 无法加载自定义 scheme，
 /// 必须绕开（CORS 头也救不了）。所有调用点无需区分两种来源。
 class QAsyncImage extends StatefulWidget {

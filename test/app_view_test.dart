@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quanzi_flutter/models.dart';
-import 'package:quanzi_flutter/screens/app_view.dart';
+import 'package:lifenote/models.dart';
+import 'package:lifenote/screens/app_view.dart';
 
 void main() {
   testWidgets('app view address lives in top-right menu instead of bottom snackbar',

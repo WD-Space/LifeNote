@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.quanzi" "\0"
-            VALUE "FileDescription", "quanzi_flutter" "\0"
+            VALUE "CompanyName", "com.wdspace" "\0"
+            VALUE "FileDescription", "lifenote" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "quanzi_flutter" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.quanzi. All rights reserved." "\0"
-            VALUE "OriginalFilename", "quanzi_flutter.exe" "\0"
-            VALUE "ProductName", "quanzi_flutter" "\0"
+            VALUE "InternalName", "lifenote" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 com.wdspace. All rights reserved." "\0"
+            VALUE "OriginalFilename", "lifenote.exe" "\0"
+            VALUE "ProductName", "lifenote" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

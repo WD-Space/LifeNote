@@ -12,14 +12,14 @@
 	<string>生活笔记需要搜索同一 Wi-Fi 下的家庭空间主机。</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_quanzi._tcp</string>
+		<string>_lifenote._tcp</string>
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Quanzi Flutter</string>
+	<string>生活笔记</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,7 +27,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>quanzi_flutter</string>
+	<string>生活笔记</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

@@ -2,9 +2,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/app_state.dart';
-import 'package:quanzi_flutter/screens/ai_settings.dart';
-import 'package:quanzi_flutter/services/ai_config.dart';
+import 'package:lifenote/app_state.dart';
+import 'package:lifenote/screens/ai_settings.dart';
+import 'package:lifenote/services/ai_config.dart';
 
 void main() {
   setUp(() {

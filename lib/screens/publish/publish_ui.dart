@@ -733,7 +733,7 @@ extension _PublishUi on _PublishState {
       if (!item.isVideo || _frameCache.containsKey(item)) continue;
       List<List<int>> frames = const [];
       if (item.origin == _MediaOrigin.local && lb.localBridgeAvailable) {
-        // 壳内：原生 AVFoundation 抽帧（可解 quanzi:// 视频）
+        // 壳内：原生 AVFoundation 抽帧（可解 lifenote:// 视频）
         frames = await lb.videoFrames(item.local!.ref, count: 6);
       } else if (item.origin == _MediaOrigin.bytes) {
         // 浏览器：blob: URL 同源，canvas 抽帧不 taint

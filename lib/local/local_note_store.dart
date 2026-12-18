@@ -4,7 +4,7 @@
 /// - scope: local（仅本机）| discover（已推广到在线空间）
 /// - status: local（未上云）| pending | approved | rejected（上云后的审核态）
 /// - pendingCloud: true = 已进发件箱等待补传
-/// 媒体以 ref（壳媒体目录文件名）存储，展示地址 `quanzi://media/<ref>`。
+/// 媒体以 ref（壳媒体目录文件名）存储，展示地址 `lifenote://media/<ref>`。
 library;
 
 import 'dart:convert';
@@ -68,7 +68,7 @@ class LocalMedia {
     longitude: r.longitude,
   );
 
-  String get url => 'quanzi://media/$ref';
+  String get url => 'lifenote://media/$ref';
 }
 
 /// 本机笔记。
@@ -349,7 +349,7 @@ class LocalNoteStore {
       'grad': '',
       'kind': n.kind,
       'url': n.url,
-      'cover_url': n.coverRef == null ? null : 'quanzi://media/${n.coverRef}',
+      'cover_url': n.coverRef == null ? null : 'lifenote://media/${n.coverRef}',
       'cover_w': n.coverWidth,
       'cover_h': n.coverHeight,
       'media': urls,

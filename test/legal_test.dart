@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/screens/legal.dart';
+import 'package:lifenote/screens/legal.dart';
 
 void main() {
   testWidgets('用户协议页可渲染并展示条款', (tester) async {

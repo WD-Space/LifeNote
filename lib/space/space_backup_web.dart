@@ -32,7 +32,7 @@ Future<SpaceBackupResult> exportSpaceBackup() async {
     }
     final now = DateTime.now().toUtc();
     final manifest = {
-      'format': 'quanzi-space',
+      'format': 'lifenote-space',
       'format_version': 1,
       'exported_at': now.toIso8601String(),
       'database': 'notes.json',
@@ -50,7 +50,7 @@ Future<SpaceBackupResult> exportSpaceBackup() async {
     if (encoded.isEmpty) return const SpaceBackupResult(error: '备份压缩失败');
 
     final stamp = now.toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
-    final filename = 'quanzi-space-$stamp.qzspace';
+    final filename = 'lifenote-space-$stamp.qzspace';
     final blob = html.Blob([encoded], 'application/zip');
     final url = html.Url.createObjectUrlFromBlob(blob);
     final anchor = html.AnchorElement(href: url)
@@ -93,7 +93,9 @@ Future<SpaceBackupResult> importSpaceBackup() async {
       return const SpaceBackupResult(error: '备份缺少 manifest.json 或 notes.json');
     }
     final manifest = jsonDecode(utf8.decode(manifestFile.content));
-    if (manifest is! Map || manifest['format'] != 'quanzi-space') {
+    if (manifest is! Map ||
+        (manifest['format'] != 'lifenote-space' &&
+            manifest['format'] != 'quanzi-space')) {
       return const SpaceBackupResult(error: '不是有效的生活笔记空间备份');
     }
     final notesJson = utf8.decode(notesFile.content);

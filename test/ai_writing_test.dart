@@ -1,8 +1,8 @@
 // AI 文案服务测试：模型输出解析的容错（JSON 数组 / 围栏 / 行列表）。
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/services/ai_config.dart';
-import 'package:quanzi_flutter/services/ai_writing_service.dart';
+import 'package:lifenote/services/ai_config.dart';
+import 'package:lifenote/services/ai_writing_service.dart';
 
 void main() {
   group('AiWritingService.parseList', () {

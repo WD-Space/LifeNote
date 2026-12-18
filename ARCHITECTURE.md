@@ -14,7 +14,7 @@
 ## 空间目录与备份包
 
 ```text
-QuanziSpace/
+LifeNoteSpace/
   manifest.json              # 格式版本、空间 UUID、创建时间、应用版本
   db/library.sqlite          # SQLite 数据库
   media/original/<sha256前2位>/<sha256>.<ext>
@@ -30,7 +30,7 @@ QuanziSpace/
 
 ```json
 {
-  "format": "quanzi-space",
+  "format": "lifenote-space",
   "format_version": 1,
   "space_id": "UUID",
   "created_at": "2026-12-10T00:00:00Z",
@@ -93,7 +93,7 @@ reading_history(post_id TEXT PRIMARY KEY REFERENCES posts(id), last_opened_at TE
 
 当前版本为了兼容已经发布的壳和 `notes.json`，采用“JSON 兼容层 + SQLite 投影”的渐进迁移：
 
-- `Application Support/Quanzi/library.sqlite` 的 `library_state` 保存一份经过校验的 JSON 快照；Flutter 读写接口暂时保持不变。
+- `Application Support/LifeNote/library.sqlite` 的 `library_state` 保存一份经过校验的 JSON 快照；Flutter 读写接口暂时保持不变。
 - 每次保存快照时，同一事务会重建 `channels`、`posts`、`media`、`post_media`、`tags`、`post_tags` 及索引，供后续查询和局域网 API 使用。
 - 首次读取时若 SQLite 没有快照，会导入旧 `notes.json`；旧文件保留作为回滚副本。当前不会自动删除旧文件。
 - 这组投影表的 `media.ref` 对应现有媒体目录文件名；正式空间迁移时再升级为 `media.id + sha256 + relative_path` 的完整模型，届时通过 migration 一次性转换。
@@ -128,7 +128,7 @@ Flutter UI
 
 API v1 建议：`GET /api/v1/health`、`GET /api/v1/space`、`GET /api/v1/posts`、`GET /api/v1/posts/{id}`、`GET /api/v1/media/{id}`、`POST/PUT/DELETE /api/v1/posts`、频道和标签对应 CRUD。分页用游标；媒体响应支持 Range/ETag。局域网传输不经过互联网；配对码短时有效，设备拿到随机 token，主机提供撤销设备能力。初版只在用户主动打开“共享给家庭 Wi-Fi”后监听局域网端口，显示主机 IP/二维码和连接设备；不默认开放访客写权限。敏感内容访问需配对认证。公网监听必须关闭，云端必须使用 TLS 和独立鉴权。
 
-当前 macOS 壳已实现第一版局域网闭环：设置页显式开启后，随机端口监听局域网并发布 `_quanzi._tcp` Bonjour 服务，提供 `/api/v1/health`、`/api/v1/space`、`/api/v1/posts` 和带 Bearer 令牌的 `/api/v1/media/{ref}`；媒体支持 HTTP Range。`POST /api/v1/media` 接收最多 16 MB 的单文件原始字节，主机分块写临时文件，检查扩展名和文件头签名，并分块计算 SHA-256，校验后去重移动到媒体目录；`POST /api/v1/posts` 发布文字、链接或带已上传媒体引用的内容，服务端会检查引用文件存在，并只接受 HTTP/HTTPS 链接。Flutter 手机端可选择最多 9 个图片/视频，逐个以文件流上传，可查看进度、取消并调整顺序；第一项作为封面。链接卡片可用系统浏览器打开，也可复制链接。客户端可手动输入主机地址，也可搜索 Bonjour 主机；共享页提供连接二维码。图片和视频可主动下载到客户端缓存，视频支持从缓存文件播放。令牌仅保存在当前页面内存，停止共享即失效；设备持久化和冲突同步尚未加入。
+当前 macOS 壳已实现局域网闭环：家庭页显式开启「本机作为家庭主机」后，固定端口 49152 监听局域网并发布 `_lifenote._tcp` Bonjour 服务，提供 `/api/v1/health`、`/api/v1/space`、`/api/v1/posts` 和带 Bearer 令牌的 `/api/v1/media/{ref}`；媒体支持 HTTP Range。`POST /api/v1/media` 接收最多 16 MB 的单文件原始字节，主机分块写临时文件，检查扩展名和文件头签名，并分块计算 SHA-256，校验后去重移动到媒体目录；`POST /api/v1/posts` 发布文字、链接或带已上传媒体引用的内容，服务端会检查引用文件存在，并只接受 HTTP/HTTPS 链接。Flutter 手机端可选择最多 9 个图片/视频，逐个以文件流上传，可查看进度、取消并调整顺序；第一项作为封面。链接卡片可用系统浏览器打开，也可复制链接。客户端可手动输入主机地址或连接串，也可搜索局域网主机（macOS 壳内通过原生 Bonjour 桥发现，并过滤本机）；主机页提供连接二维码。主机写入成功后通过 `qz-library-changed` 事件通知壳内页面重新读取本机真源。主机令牌持久化在 `Application Support/LifeNote/lan_token.txt`（权限 0600），重启主机后保持不变，可在主机页重新生成使旧设备失效；客户端默认只保存在会话内存，显式勾选「记住访问令牌」才落到本机 KV。图片和视频可主动下载到客户端缓存，视频支持从缓存文件播放。主机可配置共享范围：默认共享全部本机内容，也可只共享指定频道；受限范围下 `GET /api/v1/posts`、`/api/v1/space` 只返回范围内的频道和笔记，`POST /api/v1/posts` 拒绝发布到未共享频道。设备持久化和冲突同步尚未加入。
 
 客户端的离线媒体缓存位于系统 Application Support 下的独立目录，与主机空间和本机原始媒体分离；“存储与清理”页会分别统计本机媒体与下载缓存。清理缓存只删除客户端副本，不影响主机原件；本机未引用媒体仍需经过单独确认才会删除。
 

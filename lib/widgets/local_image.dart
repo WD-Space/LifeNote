@@ -1,14 +1,14 @@
-/// 本地媒体字节通道：壳内 `quanzi://media/<ref>` 走 JS 桥读字节，
+/// 本地媒体字节通道：壳内 `lifenote://media/<ref>` 走 JS 桥读字节，
 /// 绕开 Flutter Web 无法 fetch 自定义 scheme 的限制。
 ///
-/// 浏览器端不会产生 quanzi:// URL，本文件对普通网络 URL 完全透明。
+/// 浏览器端不会产生 lifenote:// URL，本文件对普通网络 URL 完全透明。
 library;
 
 import 'dart:typed_data';
 
 import '../local/local_bridge.dart' as lb;
 
-const String _localPrefix = 'quanzi://media/';
+const String _localPrefix = 'lifenote://media/';
 
 bool isLocalMediaUrl(String url) => url.startsWith(_localPrefix);
 

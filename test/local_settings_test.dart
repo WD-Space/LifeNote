@@ -2,8 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/app_state.dart';
-import 'package:quanzi_flutter/screens/settings.dart';
+import 'package:lifenote/app_state.dart';
+import 'package:lifenote/screens/settings.dart';
 
 void main() {
   testWidgets('设置页只有本机空间与家庭空间相关项', (tester) async {

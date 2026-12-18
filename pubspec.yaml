@@ -1,4 +1,4 @@
-name: quanzi_flutter
+name: lifenote
 description: "生活笔记 · 本地优先的私人内容空间，支持本机与家庭 NAS/Mac 共享（Android / iOS / Web / macOS 一套代码）"
 publish_to: 'none'
 

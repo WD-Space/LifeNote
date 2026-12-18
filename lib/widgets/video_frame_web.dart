@@ -1,5 +1,5 @@
 /// 浏览器抽帧：blob: URL → <video> seek → <canvas> drawImage → JPEG dataURL。
-/// blob 与页面同源，canvas 不会被 taint。WKWebView 里对 quanzi:// 视频无效，
+/// blob 与页面同源，canvas 不会被 taint。WKWebView 里对 lifenote:// 视频无效，
 /// 那条路走原生桥（local_bridge.videoFrames）。
 library;
 

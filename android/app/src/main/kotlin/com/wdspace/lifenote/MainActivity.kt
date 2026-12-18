@@ -1,4 +1,4 @@
-package com.quanzi.quanzi_flutter
+package com.wdspace.lifenote
 
 import io.flutter.embedding.android.FlutterActivity
 

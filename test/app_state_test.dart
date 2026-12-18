@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:quanzi_flutter/app_state.dart';
+import 'package:lifenote/app_state.dart';
 
 void main() {
   test('本机状态不需要账号，也不产生未读角标', () {

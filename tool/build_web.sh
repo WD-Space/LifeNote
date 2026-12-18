@@ -7,10 +7,10 @@ cd "$(dirname "$0")/.."
 
 flutter build web --release \
   --dart-define=QZ_DEMO=0 \
-  --dart-define=WB_ENDPOINT=https://quanzi-community.app.workbuddy.host \
+  --dart-define=WB_ENDPOINT=https://lifenote-community.app.workbuddy.host \
   --dart-define=WB_PUBLISHABLE_KEY=wbpk_GwpOmmAmFBxUNFE6QRN5MI_AqsyndUR7tyE2cfljn82maP24kR7c5BE \
   --dart-define=WB_OAUTH_RELAY=https://www.workbuddy.cn/v2/as/genie-baas/oauth \
-  --dart-define=WB_SITE_ALLOWLIST='quanzi-community.app.workbuddy.host,2117573896260444160.app.workbuddy.host,*.workbuddy.host,*.com,*.cn'
+  --dart-define=WB_SITE_ALLOWLIST='lifenote-community.app.workbuddy.host,2117573896260444160.app.workbuddy.host,*.workbuddy.host,*.com,*.cn'
 
 rsync -a --delete build/web/ site_publish/
 

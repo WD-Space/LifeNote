@@ -33,7 +33,7 @@ Future<SpaceBackupResult> exportSpaceBackup() async {
     }
     final now = DateTime.now().toUtc();
     final manifest = {
-      'format': 'quanzi-space',
+      'format': 'lifenote-space',
       'format_version': 1,
       'exported_at': now.toIso8601String(),
       'database': 'notes.json',
@@ -56,10 +56,10 @@ Future<SpaceBackupResult> exportSpaceBackup() async {
       return const SpaceBackupResult(error: '备份压缩失败');
     }
     final rootDir = await getApplicationDocumentsDirectory();
-    final dir = Directory('${rootDir.path}/Quanzi/exports');
+    final dir = Directory('${rootDir.path}/LifeNote/exports');
     await dir.create(recursive: true);
     final stamp = now.toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
-    final file = File('${dir.path}/quanzi-space-$stamp.qzspace');
+    final file = File('${dir.path}/lifenote-space-$stamp.qzspace');
     await file.writeAsBytes(encoded, flush: true);
     return SpaceBackupResult(
       path: file.path,

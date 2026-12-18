@@ -299,34 +299,57 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen> {
   }
 
   Widget _membersBody() {
-    // 频道 = 作者本人聚合，成员只有作者；不编造订阅者。
+    // 成员展示真实用户，不把频道名称当成员；当前本机频道创建者是本机用户，
+    // 再补充频道笔记里出现过的其他作者（过滤与频道同名的占位作者）。
+    final owner = appState.displayName.trim().isEmpty
+        ? '本机用户'
+        : appState.displayName.trim();
+    final members = <String>[owner];
+    for (final note in _c.notes) {
+      final name = (note.authorName ?? '').trim();
+      if (name.isEmpty || name == _c.name || members.contains(name)) continue;
+      members.add(name);
+    }
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.all(kSpace3),
-      child: Row(
+      child: Column(
         children: [
-          Avatar(_c.avatar, _c.grad, size: 44),
-          const SizedBox(width: kSpace3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _c.name,
-                  style: const TextStyle(
-                    fontSize: kFontBody,
-                    fontWeight: FontWeight.w600,
-                    color: kText,
+          for (var i = 0; i < members.length; i++)
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: i == members.length - 1 ? 0 : kSpace3,
+              ),
+              child: Row(
+                children: [
+                  Avatar(members[i].substring(0, 1), '', size: 44),
+                  const SizedBox(width: kSpace3),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          members[i],
+                          style: const TextStyle(
+                            fontSize: kFontBody,
+                            fontWeight: FontWeight.w600,
+                            color: kText,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          i == 0 ? '频道创建者' : '频道成员',
+                          style: const TextStyle(
+                            fontSize: kFontXs,
+                            color: kSub,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                const Text(
-                  '频道创建者',
-                  style: TextStyle(fontSize: kFontXs, color: kSub),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

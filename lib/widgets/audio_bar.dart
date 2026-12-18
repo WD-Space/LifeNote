@@ -52,7 +52,7 @@ class _AudioBarState extends State<AudioBar> {
           await _player.setFilePath(path);
         } else {
           // Mac 壳/Web 走自定义 scheme，由原生桥或浏览器处理。
-          await _player.setUrl('quanzi://media/${widget.ref!}');
+          await _player.setUrl('lifenote://media/${widget.ref!}');
         }
       } else if (widget.url != null) {
         await _player.setUrl(
